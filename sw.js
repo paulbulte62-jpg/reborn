@@ -1,5 +1,5 @@
 // Service worker Reborn (généré par tools/build_mobile.py, ne pas modifier)
-const VERSION = '5f43770dc973';
+const VERSION = '38cd3c212b44';
 const CACHE = 'reborn-' + VERSION;
 const ASSETS = [
   "./",
@@ -8,14 +8,17 @@ const ASSETS = [
   "icon-512.png",
   "icon.svg",
   "index.html",
+  "js/ai.js",
   "js/backend-local.js",
   "js/backend-server.js",
+  "js/barcode.js",
   "js/body.js",
   "js/bus.js",
   "js/charts.js",
   "js/config.js",
   "js/exercises.js",
   "js/exporter.js",
+  "js/foods.js",
   "js/main.js",
   "js/nutrition.js",
   "js/program.js",
@@ -24,6 +27,7 @@ const ASSETS = [
   "js/store.js",
   "js/ui.js",
   "js/util.js",
+  "js/views/addfood.js",
   "js/views/body.js",
   "js/views/calendar.js",
   "js/views/components.js",

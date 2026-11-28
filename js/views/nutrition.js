@@ -7,6 +7,7 @@ import { inProgram, START, END } from '../program.js';
 import { fmtDate, fmtNum, addDays, uid, round } from '../util.js';
 import { macroRows, waterCard } from './components.js';
 import { requestRender } from '../bus.js';
+import { openAddFood } from './addfood.js';
 
 let chartRange = 14;
 
@@ -107,14 +108,14 @@ function foodLogCard(date, items, ctx) {
     const list = byMeal.get(m.key);
     const tk = list.reduce((a, x) => a + (x.kcal || 0), 0);
     return h('div.mt-12',
-      h('div.row.between', h('h4', m.label), h('div.row', h('span.small.muted', list.length ? `${fmtNum(tk)} kcal` : ''), h('button.btn.sm.ghost', { type: 'button', onclick: () => addFoodDialog(date, m.key) }, icon('plus', 15), 'Ajouter'))),
+      h('div.row.between', h('h4', m.label), h('div.row', h('span.small.muted', list.length ? `${fmtNum(tk)} kcal` : ''), h('button.btn.sm.ghost', { type: 'button', onclick: () => openAddFood(date, m.key) }, icon('plus', 15), 'Ajouter'))),
       list.length ? h('div', list.map((it) => h('div.food-row',
-        h('div', h('div', it.name, it.qty ? h('span.muted', ` · ${fmtNum(it.qty)} g`) : null), h('div.food-macros', `P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)} · F ${fmtNum(it.fiber, 1)}`)),
+        h('div', h('div', it.name, it.qty ? h('span.muted', ` · ${fmtNum(it.qty)} g`) : null), h('div.food-macros', `P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)} · F ${fmtNum(it.fiber, 1)}${String(it.source || '').startsWith('photo') ? ' · estimation IA' : ''}`)),
         h('span.num', `${fmtNum(it.kcal)} kcal`),
         h('button.icon-btn', { type: 'button', 'aria-label': 'Supprimer', onclick: () => { remove('foodlog', it.id); toast('Aliment retiré'); requestRender(); } }, icon('trash', 16))))) : null);
   });
   return h('section.card',
-    h('div.card-head', h('h3', icon('apple', 18), 'Aliments consommés'), h('button.btn.sm.primary', { type: 'button', onclick: () => addFoodDialog(date, guessMeal()) }, icon('plus', 16), 'Ajouter')),
+    h('div.card-head', h('h3', icon('apple', 18), 'Aliments consommés'), h('button.btn.sm.primary', { type: 'button', onclick: () => openAddFood(date, guessMeal()) }, icon('plus', 16), 'Ajouter')),
     h('p.small.muted', 'Détaille tes aliments pour un suivi précis : les totaux sont alors calculés automatiquement. Sinon, saisis simplement les totaux du jour à côté.'),
     sections,
     items.length ? h('div.mt-12.row.wrap', h('button.btn.sm.ghost', { type: 'button', onclick: () => copyFromYesterday(date) }, 'Copier les aliments d’hier')) : h('div.mt-12.row.wrap', h('button.btn.sm.ghost', { type: 'button', onclick: () => copyFromYesterday(date) }, 'Reprendre les aliments d’hier')),
@@ -136,71 +137,6 @@ function copyFromYesterday(date) {
   }
   toast(`${prev.length} aliment(s) copié(s)`);
   requestRender();
-}
-
-function addFoodDialog(date, meal) {
-  const foods = [...state.foods.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  let selected = null;
-  let mode = 'lib';
-  const mealSel = h('select', MEALS.map((m) => h('option', { value: m.key, selected: m.key === meal }, m.label)));
-  const search = h('input', { type: 'text', placeholder: 'Rechercher un aliment…', autocomplete: 'off' });
-  const results = h('div.search-results');
-  const qty = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Quantité en grammes' });
-  const preview = h('div.small.text2.mt-8');
-  const libBox = h('div', search, results, h('div.fields.mt-12', field('Quantité (g)', qty), field('Repas', mealSel)), preview);
-  const upd = () => {
-    const g = parseFloat((qty.value || '').replace(',', '.'));
-    if (selected && g > 0) {
-      const it = itemFromFood(selected, g);
-      preview.textContent = `${it.name} · ${fmtNum(g)} g = ${it.kcal} kcal · P ${fmtNum(it.protein, 1)} g · G ${fmtNum(it.carbs, 1)} g · L ${fmtNum(it.fat, 1)} g · F ${fmtNum(it.fiber, 1)} g`;
-    } else preview.textContent = selected ? 'Indique la quantité.' : 'Choisis un aliment dans la liste.';
-  };
-  const list = () => {
-    results.innerHTML = '';
-    const q = search.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const match = foods.filter((f) => !q || f.name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q)).slice(0, 40);
-    if (!match.length) results.appendChild(h('div.search-item.muted', 'Aucun aliment. Utilise « Saisie libre » ou ajoute-le à ta bibliothèque.'));
-    for (const f of match) {
-      const it = h('div.search-item' + (selected?.id === f.id ? '.sel' : ''), { onclick: () => { selected = f; if (!qty.value && f.portion) qty.value = String(f.portion); list(); upd(); } },
-        h('span', f.name), h('span.small.muted', `${fmtNum(f.kcal)} kcal · P ${fmtNum(f.protein, 1)} /100 g`));
-      results.appendChild(it);
-    }
-  };
-  search.addEventListener('input', list);
-  qty.addEventListener('input', upd);
-  list(); upd();
-  // saisie libre
-  const free = { name: '', kcal: null, protein: null, carbs: null, fat: null, fiber: null };
-  const freeBox = h('div.hidden',
-    field('Nom', textInput({ placeholder: 'ex. Plat du restaurant', onChange: (v) => { free.name = v; } })),
-    h('div.fields.mt-12',
-      field('Calories', numberInput({ unit: 'kcal', onChange: (v) => { free.kcal = v; } })),
-      field('Protéines', numberInput({ unit: 'g', onChange: (v) => { free.protein = v; } })),
-      field('Glucides', numberInput({ unit: 'g', onChange: (v) => { free.carbs = v; } })),
-      field('Lipides', numberInput({ unit: 'g', onChange: (v) => { free.fat = v; } })),
-      field('Fibres', numberInput({ unit: 'g', onChange: (v) => { free.fiber = v; } }))),
-    h('p.small.muted.mt-8', 'Pour un aliment que tu ne pèses pas (repas extérieur…) : une estimation honnête vaut mieux qu’aucune saisie.'));
-  const body = h('div.stack',
-    segmented([{ label: 'Bibliothèque', value: 'lib' }, { label: 'Saisie libre', value: 'free' }], 'lib', (v) => { mode = v; libBox.classList.toggle('hidden', v !== 'lib'); freeBox.classList.toggle('hidden', v !== 'free'); }),
-    libBox, freeBox);
-  modal({
-    title: 'Ajouter un aliment', body,
-    actions: [{ label: 'Annuler' }, { label: 'Ajouter', primary: true, onClick: () => {
-      let item;
-      if (mode === 'lib') {
-        const g = parseFloat((qty.value || '').replace(',', '.'));
-        if (!selected || !(g > 0)) { toast('Choisis un aliment et une quantité', 'err'); return false; }
-        item = itemFromFood(selected, g);
-      } else {
-        document.activeElement?.blur?.();
-        if (!free.name || !(free.kcal >= 0) || free.kcal === null) { toast('Nom et calories requis', 'err'); return false; }
-        item = { name: free.name, kcal: Math.round(free.kcal), protein: free.protein || 0, carbs: free.carbs || 0, fat: free.fat || 0, fiber: free.fiber || 0 };
-      }
-      put('foodlog', `${date}_${uid()}`, { ...item, date, meal: mealSel.value, createdAt: new Date().toISOString() });
-      toast('Aliment ajouté');
-      requestRender();
-    } }],
-  });
 }
 
 // ------------------------------------------------------------------ totaux
