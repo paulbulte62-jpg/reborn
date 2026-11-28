@@ -1,0 +1,517 @@
+// Moteur de calcul : statut des journées, régularité, séries, résumés
+// hebdomadaires, records, progression, badges, bilans et alertes.
+// Tout est recalculé à partir des données brutes : modifier une journée
+// passée met automatiquement toutes les statistiques à jour.
+
+import { state, foodByDate, runsByDate, workoutsByDate } from './store.js';
+import { START, END, TOTAL_DAYS, WEEKS, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS } from './program.js';
+import { computeTargets, dayNutrition, nutritionRespected, trend, trendAt } from './nutrition.js';
+import { EXERCISES, SESSIONS } from './exercises.js';
+import { runningReference } from './running.js';
+import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp } from './util.js';
+
+export const TASK_LABELS = {
+  lift: 'Musculation terminée',
+  run: 'Course terminée',
+  steps: 'Objectif de pas atteint',
+  kcal: 'Calories renseignées',
+  nutrition: 'Objectifs nutritionnels respectés',
+  water: 'Hydratation suffisante',
+  mobility: 'Mobilité / récupération faite',
+  measure: 'Pesée + mensurations',
+  photos: 'Photos de progression',
+};
+
+export const STATUS_LABEL = {
+  reussie: 'Réussie', partielle: 'Partielle', non_realisee: 'Non réalisée', en_cours: 'En cours', future: 'À venir', hors: 'Hors programme',
+};
+
+export function buildCtx(today = todayISO()) {
+  const settings = state.settings;
+  const targets = computeTargets(settings);
+  const ctx = {
+    today, settings, targets,
+    food: foodByDate(), runs: runsByDate(), workouts: workoutsByDate(),
+    days: state.days, body: state.body, photos: state.photos,
+    cache: new Map(),
+  };
+  const weights = [...state.body.values()].filter((b) => b.weight > 0).map((b) => ({ x: b.date, y: b.weight }));
+  ctx.weightTrend = trend(weights, 7);
+  const bfs = [...state.body.values()].filter((b) => b.bf > 0).map((b) => ({ x: b.date, y: b.bf }));
+  ctx.bfTrend = trend(bfs, 10);
+  ctx.photoDates = new Set([...state.photos.values()].map((p) => p.date));
+  ctx.runRef = runningReference(settings, [...state.runs.values()]);
+  return ctx;
+}
+
+// ------------------------------------------------------------------ journée
+function autoTask(key, iso, plan, ctx, day, nut) {
+  const s = ctx.settings;
+  switch (key) {
+    case 'lift': return (ctx.workouts.get(iso) || []).some((w) => w.status === 'done');
+    case 'run': return (ctx.runs.get(iso) || []).length > 0;
+    case 'steps': return (day?.steps || 0) >= s.steps.goal;
+    case 'kcal': return nut.kcal > 0;
+    case 'nutrition': return nutritionRespected(nut, ctx.targets, s.nutrition.kcalTolerance);
+    case 'water': return (day?.waterMl || 0) >= ctx.targets.waterMl;
+    case 'mobility': return false;
+    case 'measure': return (ctx.body.get(iso)?.weight || 0) > 0;
+    case 'photos': return ctx.photoDates.has(iso);
+    default: return false;
+  }
+}
+
+export function dayStatus(iso, ctx) {
+  if (ctx.cache.has(iso)) return ctx.cache.get(iso);
+  const plan = dayPlan(iso, ctx.settings);
+  if (!plan) return { plan: null, status: 'hors', items: [], rate: null };
+  const day = ctx.days.get(iso);
+  const nut = dayNutrition(day, ctx.food.get(iso));
+  const items = plan.tasks.map((key) => {
+    const auto = autoTask(key, iso, plan, ctx, day, nut);
+    const ov = day?.checks?.[key];
+    const done = typeof ov === 'boolean' ? ov : auto;
+    return { key, label: TASK_LABELS[key], done, auto, overridden: typeof ov === 'boolean' && ov !== auto };
+  });
+  const done = items.filter((i) => i.done).length;
+  const total = items.length;
+  const rate = total ? Math.round((done / total) * 100) : 0;
+  const validated = !!day?.validatedAt;
+  const th = ctx.settings.status;
+  let status;
+  if (iso > ctx.today) status = 'future';
+  else if (iso === ctx.today && !validated) status = 'en_cours';
+  else status = rate >= th.success ? 'reussie' : rate >= th.partial ? 'partielle' : 'non_realisee';
+  const counted = iso < ctx.today || (iso === ctx.today && validated);
+  const res = { iso, plan, day, nut, items, done, total, rate, status, validated, counted };
+  ctx.cache.set(iso, res);
+  return res;
+}
+
+export function programDates() {
+  const out = [];
+  for (let i = 0; i < TOTAL_DAYS; i++) out.push(addDays(START, i));
+  return out;
+}
+
+// ------------------------------------------------------------------ séances
+export function workoutVolume(w) {
+  let vol = 0, sets = 0;
+  for (const ex of w.exercises || []) {
+    const def = EXERCISES[ex.exId];
+    for (const s of ex.sets || []) {
+      if (!s.done) continue;
+      sets++;
+      if (def?.unit === 'kg' && s.w > 0 && s.r > 0) vol += s.w * s.r * (def.perHand ? 2 : 1);
+    }
+  }
+  return { vol, sets };
+}
+
+export function runPace(r) {
+  return r.distanceKm > 0 && r.durationS > 0 ? r.durationS / r.distanceKm : null;
+}
+
+// ------------------------------------------------------------------ semaine
+export function weekSummary(n, ctx) {
+  const dates = weekDates(n);
+  const statuses = dates.map((d) => dayStatus(d, ctx));
+  const counted = statuses.filter((s) => s.counted);
+  const liftsPlanned = statuses.filter((s) => s.plan.lift).length;
+  const runsPlanned = statuses.filter((s) => s.plan.run).length;
+  const liftsDone = statuses.filter((s) => s.items.find((i) => i.key === 'lift')?.done).length;
+  const runsDone = statuses.filter((s) => s.items.find((i) => i.key === 'run')?.done).length;
+  let volume = 0, hardSets = 0, km = 0, runSec = 0;
+  for (const d of dates) {
+    for (const w of ctx.workouts.get(d) || []) { const v = workoutVolume(w); volume += v.vol; hardSets += v.sets; }
+    for (const r of ctx.runs.get(d) || []) { km += r.distanceKm || 0; runSec += r.durationS || 0; }
+  }
+  const stepsVals = dates.map((d) => ctx.days.get(d)?.steps).filter((v) => v > 0);
+  const kcalVals = statuses.map((s) => s.nut.kcal).filter((v) => v > 0);
+  const protVals = statuses.filter((s) => s.nut.kcal > 0).map((s) => s.nut.protein || 0);
+  const waterVals = dates.map((d) => ctx.days.get(d)?.waterMl).filter((v) => v > 0);
+  const sleepVals = dates.map((d) => ctx.days.get(d)?.sleepH).filter((v) => v > 0);
+  const fatigueVals = dates.map((d) => ctx.days.get(d)?.fatigue).filter((v) => v > 0);
+  const weighIns = dates.map((d) => ctx.body.get(d)?.weight).filter((v) => v > 0);
+  const end = dates[dates.length - 1];
+  const prevEnd = addDays(dates[0], -1);
+  const tEnd = end <= ctx.today ? trendAt(ctx.weightTrend, end) : trendAt(ctx.weightTrend, ctx.today);
+  const tPrev = trendAt(ctx.weightTrend, prevEnd);
+  const weightDelta = tEnd && tPrev && tEnd.x > prevEnd ? tEnd.y - tPrev.y : null;
+  return {
+    n, dates, statuses, info: WEEKS[n],
+    regularity: counted.length ? Math.round(mean(counted.map((s) => s.rate))) : null,
+    countedDays: counted.length,
+    reussies: counted.filter((s) => s.status === 'reussie').length,
+    partielles: counted.filter((s) => s.status === 'partielle').length,
+    nonRealisees: counted.filter((s) => s.status === 'non_realisee').length,
+    liftsPlanned, liftsDone, runsPlanned, runsDone,
+    volume: Math.round(volume), hardSets, km: round(km, 1), runSec,
+    avgSteps: stepsVals.length ? Math.round(mean(stepsVals)) : null, stepsDays: stepsVals.length,
+    stepsGoalDays: stepsVals.filter((v) => v >= ctx.settings.steps.goal).length,
+    avgKcal: kcalVals.length ? Math.round(mean(kcalVals)) : null, kcalDays: kcalVals.length,
+    avgProtein: protVals.length ? Math.round(mean(protVals)) : null,
+    avgWater: waterVals.length ? Math.round(mean(waterVals)) : null,
+    avgSleep: sleepVals.length ? round(mean(sleepVals), 1) : null,
+    avgFatigue: fatigueVals.length ? round(mean(fatigueVals), 1) : null,
+    weighIns: weighIns.length, avgWeight: weighIns.length ? round(mean(weighIns), 1) : null,
+    trendEnd: tEnd ? round(tEnd.y, 1) : null, weightDelta: weightDelta !== null ? round(weightDelta, 2) : null,
+    started: dates[0] <= ctx.today, finished: end < ctx.today,
+  };
+}
+
+// ------------------------------------------------------------------ global
+export function globalStats(ctx) {
+  const all = programDates().map((d) => dayStatus(d, ctx));
+  const counted = all.filter((s) => s.counted);
+  const upToToday = all.filter((s) => s.iso <= ctx.today);
+  const liftsPlanned = upToToday.filter((s) => s.plan.lift).length;
+  const runsPlanned = upToToday.filter((s) => s.plan.run).length;
+  let liftsDone = 0, runsDone = 0;
+  for (const s of upToToday) {
+    if (s.items.find((i) => i.key === 'lift')?.done) liftsDone++;
+    if (s.items.find((i) => i.key === 'run')?.done) runsDone++;
+  }
+  // séries : journées réussies consécutives
+  let best = 0, cur = 0;
+  for (const s of all) {
+    if (!s.counted) continue;
+    if (s.status === 'reussie') { cur++; best = Math.max(best, cur); } else cur = 0;
+  }
+  let current = 0;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const s = all[i];
+    if (s.iso > ctx.today) continue;
+    if (s.iso === ctx.today && !s.validated) continue; // aujourd'hui ne casse pas la série tant qu'elle n'est pas finie
+    if (s.status === 'reussie') current++; else break;
+  }
+  return {
+    all, counted,
+    regularity: counted.length ? Math.round(mean(counted.map((s) => s.rate))) : null,
+    reussies: counted.filter((s) => s.status === 'reussie').length,
+    partielles: counted.filter((s) => s.status === 'partielle').length,
+    nonRealisees: counted.filter((s) => s.status === 'non_realisee').length,
+    liftsPlanned, liftsDone, runsPlanned, runsDone,
+    totalLiftsPlanned: all.filter((s) => s.plan.lift).length,
+    totalRunsPlanned: all.filter((s) => s.plan.run).length,
+    streak: current, bestStreak: best,
+    km: round(sum([...state.runs.values()].map((r) => r.distanceKm || 0)), 1),
+    totalSteps: sum([...state.days.values()].filter((d) => inProgram(d.date)).map((d) => d.steps || 0)),
+  };
+}
+
+// ------------------------------------------------------------------ poids & corps
+export function bodySnapshot(ctx) {
+  const p = ctx.settings.profile;
+  const lastW = ctx.weightTrend[ctx.weightTrend.length - 1] || null;
+  const lastBf = ctx.bfTrend[ctx.bfTrend.length - 1] || null;
+  const firstW = ctx.weightTrend[0] || null;
+  const curWeight = lastW ? lastW.y : null;
+  const curBf = lastBf ? lastBf.y : null;
+  return {
+    startWeight: p.startWeight, startBf: p.startBf,
+    weight: curWeight !== null ? round(curWeight, 1) : null, weightDate: lastW?.x || null, lastRaw: lastW?.raw ?? null,
+    bf: curBf !== null ? round(curBf, 1) : null,
+    deltaWeight: curWeight !== null ? round(curWeight - p.startWeight, 1) : null,
+    deltaBf: curBf !== null && p.startBf ? round(curBf - p.startBf, 1) : null,
+    leanStart: p.startBf ? round(p.startWeight * (1 - p.startBf / 100), 1) : null,
+    lean: curWeight !== null && curBf !== null ? round(curWeight * (1 - curBf / 100), 1) : null,
+    firstDate: firstW?.x || null,
+  };
+}
+
+export function weeklyLossTarget(ctx) {
+  return ctx.settings.goals.weeklyLossKg || ctx.targets.weeklyLoss;
+}
+
+export function plannedWeightAt(iso, ctx) {
+  const days = clamp(diffDays(START, iso), 0, TOTAL_DAYS);
+  return ctx.settings.profile.startWeight - (weeklyLossTarget(ctx) * days) / 7;
+}
+
+// ------------------------------------------------------------------ musculation
+export function e1rm(w, r) {
+  if (!(w > 0) || !(r > 0)) return null;
+  return r === 1 ? w : w * (1 + r / 30);
+}
+
+function bodyweightAt(iso, ctx) {
+  const t = trendAt(ctx.weightTrend, iso);
+  return t ? t.y : ctx.settings.profile.refWeight || ctx.settings.profile.startWeight;
+}
+
+// Historique d'un exercice : une entrée par séance contenant des séries validées.
+export function exerciseHistory(exId, ctx) {
+  const def = EXERCISES[exId];
+  const out = [];
+  for (const w of state.workouts.values()) {
+    for (const ex of w.exercises || []) {
+      if (ex.exId !== exId) continue;
+      const sets = (ex.sets || []).filter((s) => s.done && (s.r > 0));
+      if (!sets.length) continue;
+      let best = null, topW = 0, vol = 0, bestReps = 0;
+      for (const s of sets) {
+        let metric;
+        if (def?.unit === 's') metric = s.r;
+        else if (def?.unit === 'bw') metric = e1rm(bodyweightAt(w.date, ctx) + (s.w || 0), s.r);
+        else metric = e1rm(s.w || 0, s.r);
+        if (metric && (!best || metric > best.metric)) best = { metric, w: s.w || 0, r: s.r, rpe: s.rpe };
+        topW = Math.max(topW, s.w || 0);
+        bestReps = Math.max(bestReps, s.r);
+        if (def?.unit === 'kg') vol += (s.w || 0) * s.r * (def.perHand ? 2 : 1);
+      }
+      out.push({ date: w.date, week: w.week ?? weekOf(w.date), workoutId: w.id, sets, best, topW, vol, bestReps, deload: ['deload'].includes(WEEKS[w.week ?? weekOf(w.date)]?.type), role: ex.role });
+    }
+  }
+  out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  // records
+  let max = 0;
+  for (const h of out) {
+    h.pr = !!(h.best && h.best.metric > max + 1e-9 && max > 0);
+    if (h.best) max = Math.max(max, h.best.metric);
+  }
+  return out;
+}
+
+export function progressStatus(hist) {
+  const h = hist.filter((x) => !x.deload && x.best);
+  if (h.length < 3) return { key: 'na', label: 'Pas assez de données', pct: null };
+  const recent = Math.max(...h.slice(-2).map((x) => x.best.metric));
+  const prev = Math.max(...h.slice(-4, -2).map((x) => x.best.metric));
+  const pct = ((recent - prev) / prev) * 100;
+  if (pct > 2) return { key: 'up', label: 'Progresse', pct };
+  if (pct < -2) return { key: 'down', label: 'Régresse', pct };
+  return { key: 'flat', label: 'Stagne', pct };
+}
+
+function midOf(range) {
+  const m = String(range).match(/(\d+(?:[.,]\d+)?)(?:\s*-\s*(\d+(?:[.,]\d+)?))?/);
+  if (!m) return null;
+  const a = parseFloat(m[1].replace(',', '.'));
+  const b = m[2] ? parseFloat(m[2].replace(',', '.')) : a;
+  return (a + b) / 2;
+}
+function roundTo(v, inc) {
+  if (!inc) return Math.round(v);
+  return Math.floor(v / inc + 1e-9) * inc;
+}
+
+// Charge suggérée pour la prochaine séance (formule d'Epley ajustée au RPE).
+export function suggestLoad(exId, week, role, date, ctx) {
+  const def = EXERCISES[exId];
+  const groups = prescription(week, role);
+  const g0 = groups[0];
+  if (!def || !g0) return null;
+  const hist = exerciseHistory(exId, ctx).filter((h) => h.date < date);
+  const rpeT = midOf(g0.rpe) || 7;
+  if (!hist.length) {
+    if (def.unit === 's') return { text: `Tiens ${g0.reps} en gardant une position parfaite.` };
+    return { text: `Première fois : choisis une charge qui te laisse environ ${Math.round(10 - rpeT)} répétitions en réserve (RPE ${g0.rpe}).`, first: true };
+  }
+  const last = hist[hist.length - 1];
+  const b = last.best;
+  const lastTxt = def.unit === 's' ? `${b.r} s` : def.unit === 'bw' ? `${b.r} reps${b.w ? ` (+${fmtNum(b.w, 1)} kg)` : ''}` : `${fmtNum(b.w, 1)} kg × ${b.r}`;
+  const base = { last, lastTxt };
+  if (def.unit !== 'kg') return { ...base, text: `Dernière fois : ${lastTxt}. Vise au moins autant, avec une technique propre.` };
+  const isDeload = WEEKS[week]?.type === 'deload';
+  if (isDeload) {
+    const w = Math.round((last.topW * 0.9) / def.inc) * def.inc;
+    return { ...base, weight: w, text: `Semaine allégée : environ ${fmtNum(w, 1)} kg (−10 % de ta dernière charge, ${fmtNum(last.topW, 1)} kg).` };
+  }
+  const lastWeek = last.week;
+  const lastG = prescription(lastWeek, role)[0];
+  const rirLast = 10 - (b.rpe || midOf(lastG?.rpe) || 8);
+  const e1Adj = b.w * (1 + (b.r + Math.max(0, rirLast)) / 30);
+  const repsT = midOf(g0.reps) || 8;
+  const rirT = 10 - rpeT;
+  let w = e1Adj / (1 + (repsT + rirT) / 30);
+  w = Math.min(w, last.topW * 1.075);
+  w = roundTo(w, def.inc);
+  if (w <= 0) return { ...base, text: `Dernière fois : ${lastTxt}.` };
+  return { ...base, weight: w, text: `Suggestion : ${fmtNum(w, 1)} kg${def.perHand ? ' par haltère' : ''} pour ${g0.reps} reps à RPE ${g0.rpe} (dernière fois ${lastTxt}${b.rpe ? ` à RPE ${b.rpe}` : ''}).` };
+}
+
+export function allExerciseIds() {
+  const ids = [];
+  for (const s of Object.values(SESSIONS)) for (const e of s.exercises) if (!ids.includes(e.ex)) ids.push(e.ex);
+  return ids;
+}
+
+export function prCount(ctx) {
+  let n = 0;
+  for (const id of allExerciseIds()) n += exerciseHistory(id, ctx).filter((h) => h.pr).length;
+  return n;
+}
+
+// ------------------------------------------------------------------ récupération
+export function recoveryScore(iso, ctx) {
+  const d = ctx.days.get(iso);
+  if (!d) return null;
+  const comps = [];
+  if (d.sleepH > 0) comps.push({ w: 30, v: clamp((d.sleepH - 5) / 3, 0, 1), label: 'Sommeil' });
+  if (d.sleepQuality > 0) comps.push({ w: 15, v: (d.sleepQuality - 1) / 4, label: 'Qualité du sommeil' });
+  if (d.fatigue > 0) comps.push({ w: 20, v: (5 - d.fatigue) / 4, label: 'Fatigue' });
+  if (d.soreness > 0) comps.push({ w: 15, v: (5 - d.soreness) / 4, label: 'Courbatures' });
+  if (d.motivation > 0) comps.push({ w: 10, v: (d.motivation - 1) / 4, label: 'Motivation' });
+  if (d.restingHr > 0) {
+    const prev = [];
+    for (let i = 1; i <= 14 && prev.length < 7; i++) {
+      const p = ctx.days.get(addDays(iso, -i));
+      if (p?.restingHr > 0) prev.push(p.restingHr);
+    }
+    if (prev.length >= 3) {
+      const base = mean(prev);
+      comps.push({ w: 10, v: clamp(1 - (d.restingHr - base) / 8, 0, 1), label: `FC repos (${d.restingHr} vs ${Math.round(base)} habituel)` });
+    }
+  }
+  if (comps.length < 2 || !comps.some((c) => c.label === 'Sommeil' || c.label === 'Fatigue')) return null;
+  const score = Math.round((sum(comps.map((c) => c.w * c.v)) / sum(comps.map((c) => c.w))) * 100);
+  let level, advice;
+  if (score >= 70) { level = 'good'; advice = 'Feu vert : fais la séance comme prévu.'; }
+  else if (score >= 50) { level = 'warn'; advice = 'Prudence : garde tes charges mais vise un RPE plus bas d’un point, et retire une série sur les accessoires si besoin.'; }
+  else { level = 'low'; advice = 'Récupération prioritaire : remplace la séance de qualité par un footing facile ou décale-la, et allège la musculation (−30 % de séries). Dors tôt.'; }
+  return { score, level, advice, comps };
+}
+
+// ------------------------------------------------------------------ objectifs hebdo
+export function weekGoals(sum_, ctx) {
+  const g = [];
+  g.push({ label: 'Séances de musculation', value: sum_.liftsDone, target: sum_.liftsPlanned, ok: sum_.liftsDone >= sum_.liftsPlanned });
+  g.push({ label: 'Séances de course', value: sum_.runsDone, target: sum_.runsPlanned, ok: sum_.runsDone >= sum_.runsPlanned });
+  g.push({ label: `Jours à ${fmtNum(ctx.settings.steps.goal)} pas`, value: sum_.stepsGoalDays, target: sum_.dates.length, ok: sum_.stepsGoalDays >= sum_.dates.length });
+  g.push({ label: 'Jours avec calories renseignées', value: sum_.kcalDays, target: sum_.dates.length, ok: sum_.kcalDays >= sum_.dates.length });
+  g.push({ label: 'Pesées dans la semaine', value: sum_.weighIns, target: Math.min(4, sum_.dates.length), ok: sum_.weighIns >= Math.min(4, sum_.dates.length) });
+  return g;
+}
+
+// ------------------------------------------------------------------ bilan hebdo
+export function weeklyReview(n, ctx) {
+  const s = weekSummary(n, ctx);
+  const prev = n > 1 ? weekSummary(n - 1, ctx) : null;
+  const msgs = [];
+  const w = ctx.settings.profile.refWeight || ctx.settings.profile.startWeight;
+  if (s.countedDays === 0) return { s, msgs: [{ tone: 'info', text: 'Pas encore de journée comptabilisée cette semaine.' }] };
+  if (s.liftsPlanned && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned) msgs.push({ tone: 'good', text: 'Toutes les séances prévues ont été réalisées. Excellent travail.' });
+  else if (s.finished) msgs.push({ tone: 'info', text: `Séances réalisées : ${s.liftsDone}/${s.liftsPlanned} musculation, ${s.runsDone}/${s.runsPlanned} course.` });
+  if (s.regularity !== null && s.regularity < 60) msgs.push({ tone: 'warn', text: 'Régularité inférieure à 60 % : simplifie la semaine prochaine en priorisant les séances principales, les pas et les protéines.' });
+  if (s.weightDelta !== null) {
+    const pct = (-s.weightDelta / w) * 100;
+    if (pct > 1) msgs.push({ tone: 'warn', text: `Perte rapide (${fmtNum(pct, 1)} % du poids en une semaine). Au-delà de 1 %/semaine, le risque de perdre du muscle augmente : ajoute environ 150 kcal (glucides) si cela se confirme la semaine suivante. Les premières semaines incluent souvent de l’eau et du glycogène.` });
+    else if (s.weightDelta >= 0 && prev?.weightDelta !== null && prev?.weightDelta >= 0 && s.kcalDays >= 5) msgs.push({ tone: 'warn', text: 'Tendance de poids stable depuis 2 semaines alors que tes calories sont renseignées : vérifie la précision de la saisie (huiles, sauces, boissons), puis réduis de 100 à 150 kcal ou ajoute des pas.' });
+    else if (s.weightDelta < 0) msgs.push({ tone: 'good', text: `Tendance de poids : ${fmtNum(s.weightDelta, 2)} kg sur la semaine (${fmtNum(pct, 2)} % du poids).` });
+  } else if (s.weighIns < 3) {
+    msgs.push({ tone: 'info', text: 'Pèse-toi au moins 4 matins par semaine (après les toilettes, avant de manger) pour obtenir une tendance fiable.' });
+  }
+  if (s.avgProtein !== null && s.avgProtein < ctx.targets.protein * 0.85) msgs.push({ tone: 'warn', text: `Protéines moyennes : ${s.avgProtein} g pour un objectif de ${ctx.targets.protein} g. C’est le levier n° 1 pour garder ton muscle en déficit.` });
+  if (s.avgSleep !== null && s.avgSleep < 6.5) msgs.push({ tone: 'warn', text: `Sommeil moyen de ${fmtNum(s.avgSleep, 1)} h : vise 7 h 30 ou plus, la récupération et la perte de gras en dépendent.` });
+  if (s.avgFatigue !== null && s.avgFatigue >= 4) msgs.push({ tone: 'warn', text: 'Fatigue élevée en moyenne : n’hésite pas à alléger une séance ou à anticiper la prochaine semaine de récupération.' });
+  if (s.avgSteps !== null && s.avgSteps < ctx.settings.steps.goal * 0.8) msgs.push({ tone: 'info', text: `Moyenne de ${fmtNum(s.avgSteps)} pas : une marche de 20 min après le dîner ajoute environ 2 500 pas.` });
+  const next = WEEKS[n + 1];
+  if (next) {
+    if (next.type === 'deload') msgs.push({ tone: 'info', text: 'Semaine prochaine : récupération. Charges et volume réduits, garde les pas et la nutrition.' });
+    else if (next.type === 'test') msgs.push({ tone: 'info', text: 'Semaine prochaine : tests. Dors bien et arrive reposé.' });
+    else if (WEEKS[n].bloc !== next.bloc) msgs.push({ tone: 'info', text: `Semaine prochaine : début du bloc ${BLOCS[next.bloc].name}.` });
+  }
+  return { s, prev, msgs };
+}
+
+// ------------------------------------------------------------------ badges
+export function badges(ctx, g = globalStats(ctx)) {
+  const B = [];
+  const add = (id, name, desc, unlocked, progress) => B.push({ id, name, desc, unlocked: !!unlocked, progress });
+  const validatedDays = [...state.days.values()].filter((d) => d.validatedAt && inProgram(d.date)).length;
+  add('first_day', 'Premier pas', 'Valider ta première journée', validatedDays > 0, `${validatedDays} journée(s) validée(s)`);
+  let fullWeek = false;
+  for (let n = 1; n <= 18; n++) {
+    const s = weekSummary(n, ctx);
+    if (s.finished && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned && s.liftsPlanned > 0) { fullWeek = true; break; }
+  }
+  add('week_full', 'Semaine parfaite', 'Réaliser toutes les séances prévues d’une semaine', fullWeek);
+  for (const k of [7, 14, 30, 60]) add('streak' + k, `Série de ${k}`, `${k} journées réussies d’affilée`, g.bestStreak >= k, `Record : ${g.bestStreak}`);
+  for (const k of [50, 100, 200]) add('km' + k, `${k} km`, `Courir ${k} km au total`, g.km >= k, `${fmtNum(g.km, 1)} / ${k} km`);
+  add('steps500k', '500 000 pas', 'Cumuler 500 000 pas', g.totalSteps >= 500000, `${fmtNum(g.totalSteps)} pas`);
+  add('steps1m', 'Million de pas', 'Cumuler 1 000 000 de pas', g.totalSteps >= 1000000, `${fmtNum(g.totalSteps)} pas`);
+  const liftsTotal = [...state.workouts.values()].filter((w) => w.status === 'done').length;
+  for (const k of [25, 50, 90]) add('lifts' + k, `${k} séances`, k === 90 ? 'Toutes les séances de musculation du programme' : `${k} séances de musculation terminées`, liftsTotal >= k, `${liftsTotal} / ${k}`);
+  const prs = prCount(ctx);
+  add('pr1', 'Premier record', 'Battre un record personnel', prs >= 1, `${prs} record(s)`);
+  add('pr10', '10 records', 'Battre 10 records personnels', prs >= 10, `${prs} / 10`);
+  const runLen = (pred) => {
+    let best = 0, cur = 0;
+    for (const s of g.all) {
+      if (s.iso > ctx.today) break;
+      if (pred(s)) { cur++; best = Math.max(best, cur); } else cur = 0;
+    }
+    return best;
+  };
+  const water = runLen((s) => (s.day?.waterMl || 0) >= ctx.targets.waterMl);
+  add('water7', 'Hydratation ×7', '7 jours d’affilée à l’objectif d’eau', water >= 7, `Record : ${water} j`);
+  const prot = runLen((s) => (s.nut.protein || 0) >= ctx.targets.protein);
+  add('protein7', 'Protéines ×7', '7 jours d’affilée à l’objectif de protéines', prot >= 7, `Record : ${prot} j`);
+  const snap = bodySnapshot(ctx);
+  for (const k of [2, 5, 8]) add('loss' + k, `−${k} kg`, `Tendance de poids à −${k} kg du départ`, snap.deltaWeight !== null && snap.deltaWeight <= -k, snap.deltaWeight !== null ? `${fmtNum(snap.deltaWeight, 1)} kg` : 'Aucune pesée');
+  for (const [b, info] of Object.entries(BLOCS)) {
+    const weeks = []; for (let n = info.weeks[0]; n <= info.weeks[1]; n++) weeks.push(weekSummary(n, ctx));
+    const done = weeks.every((w) => w.finished);
+    const reg = mean(weeks.flatMap((w) => w.statuses.filter((s) => s.counted).map((s) => s.rate)));
+    add('bloc' + b, `Bloc ${info.name}`, `Terminer le bloc ${b} avec au moins 80 % de régularité`, done && reg >= 80, done ? `${Math.round(reg || 0)} %` : 'En cours ou à venir');
+  }
+  const tests = [...state.runs.values()].filter((r) => r.type === 'test' && r.distanceKm > 0 && r.durationS > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+  let faster = false;
+  for (let i = 1; i < tests.length; i++) if (runPace(tests[i]) < runPace(tests[i - 1])) faster = true;
+  add('faster', 'Plus rapide', 'Améliorer ton allure entre deux tests', faster, `${tests.length} test(s)`);
+  add('finisher', 'Finisher', 'Aller au bout des 18 semaines (4 avril 2027)', ctx.today >= END && g.regularity !== null, ctx.today >= END ? 'Terminé' : `${Math.max(0, diffDays(ctx.today, END))} jours restants`);
+  return B;
+}
+
+// ------------------------------------------------------------------ jalons
+export function milestones(ctx) {
+  const ms = [];
+  const snap = bodySnapshot(ctx);
+  for (const n of [4, 8, 12, 16, 18]) {
+    const date = weekEnd(n);
+    const target = round(plannedWeightAt(date, ctx), 1);
+    const t = date <= ctx.today ? trendAt(ctx.weightTrend, date) : null;
+    const actual = t && t.x >= addDays(date, -10) ? round(t.y, 1) : null;
+    const weeks = []; for (let k = n - 3 < 1 ? 1 : (n === 18 ? 17 : n - 3); k <= n; k++) weeks.push(weekSummary(k, ctx));
+    const counted = weeks.flatMap((w) => w.statuses.filter((s) => s.counted));
+    const reg = counted.length ? Math.round(mean(counted.map((s) => s.rate))) : null;
+    ms.push({ n, date, target, actual, done: date < ctx.today, reached: actual !== null && actual <= target + 0.3, regularity: reg, label: n === 18 ? 'Fin du programme' : `Fin du bloc ${WEEKS[n].bloc}` });
+  }
+  return { list: ms, snap };
+}
+
+// ------------------------------------------------------------------ alertes
+export function alerts(ctx) {
+  const out = [];
+  const t = ctx.today;
+  if (t < START) out.push({ tone: 'info', text: `Le programme commence le dimanche 29 novembre : jour 0, mesures et photos de départ.`, href: '#/jour/' + START });
+  if (t > END) out.push({ tone: 'good', text: 'Programme terminé ! Consulte ton bilan complet dans Statistiques.', href: '#/stats' });
+  const y = addDays(t, -1);
+  if (inProgram(y)) {
+    const s = dayStatus(y, ctx);
+    if (!s.validated) out.push({ tone: 'warn', text: `Journée d’hier non validée (${s.rate} % des tâches cochées). Complète-la si tu as oublié des infos.`, href: '#/jour/' + y });
+  }
+  if (inProgram(t)) {
+    const plan = dayPlan(t, ctx.settings);
+    if (plan.measure && !(ctx.body.get(t)?.weight > 0)) out.push({ tone: 'info', text: 'Aujourd’hui : pesée du matin et mensurations hebdomadaires.', href: '#/evolution' });
+    if (plan.photos && !ctx.photoDates.has(t)) out.push({ tone: 'info', text: 'Aujourd’hui : photos de progression (face, profil, dos), même lumière et même tenue.', href: '#/evolution' });
+    const lastWeigh = ctx.weightTrend[ctx.weightTrend.length - 1];
+    if (t > addDays(START, 2) && (!lastWeigh || diffDays(lastWeigh.x, t) >= 3)) out.push({ tone: 'info', text: lastWeigh ? `Dernière pesée il y a ${diffDays(lastWeigh.x, t)} jours : pèse-toi demain matin pour garder une tendance fiable.` : 'Aucune pesée enregistrée : commence par ton poids du matin.', href: '#/evolution' });
+    const rec = recoveryScore(t, ctx);
+    if (rec && rec.level === 'low') out.push({ tone: 'warn', text: `Récupération basse (${rec.score}/100) : ${rec.advice}`, href: '#/jour/' + t });
+    for (let i = 1; i <= 2; i++) {
+      const p = dayPlan(addDays(t, i), ctx.settings);
+      if (p?.runSpec?.isTest) out.push({ tone: 'info', text: `${i === 1 ? 'Demain' : 'Après-demain'} : ${p.runSpec.title}. Dors bien et hydrate-toi.`, href: '#/jour/' + p.date });
+    }
+  }
+  if (state.sync.status === 'offline') out.push({ tone: 'warn', text: state.mode === 'local' ? `Enregistrement impossible sur l’appareil : ${state.sync.pending} modification(s) en attente, nouvel essai automatique.` : `Serveur injoignable : ${state.sync.pending} modification(s) en attente, envoi automatique dès le retour de la connexion.` });
+  if (state.mode === 'local' && t >= addDays(START, 2)) {
+    const last = ctx.settings.meta?.lastExportAt;
+    const days = last ? diffDays(last.slice(0, 10), t) : null;
+    if (days === null || days >= 7) out.push({ tone: 'warn', text: last ? `Dernière sauvegarde il y a ${days} jours : exporte tes données vers iCloud Drive (Paramètres → Données).` : 'Aucune sauvegarde : exporte tes données vers iCloud Drive une fois par semaine (Paramètres → Données).', href: '#/parametres' });
+  }
+  return out;
+}
+
+export { RUNS };

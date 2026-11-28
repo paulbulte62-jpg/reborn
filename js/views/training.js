@@ -1,0 +1,118 @@
+import { h, icon } from '../ui.js';
+import { buildCtx, weekSummary, dayStatus, STATUS_LABEL } from '../stats.js';
+import { WEEKS, BLOCS, RUNS, TEMPLATE, TEMPLATE_RATIONALE, MOBILITY, weekOf, weekDates, prescription, RUN_KIND_LABEL, WEEK_TYPE_LABEL, START, END, dayPlan } from '../program.js';
+import { SESSIONS, EXERCISES, ROLE_LABEL, ROLE_REST, exName } from '../exercises.js';
+import { runTotals } from '../running.js';
+import { fmtDate, fmtNum } from '../util.js';
+import { liftSummary } from './components.js';
+
+const DAY_NAMES = { 1: 'Lundi', 2: 'Mardi', 3: 'Mercredi', 4: 'Jeudi', 5: 'Vendredi', 6: 'Samedi', 0: 'Dimanche' };
+
+export function render(root, params) {
+  const ctx = buildCtx();
+  const t = ctx.today;
+  const curWeek = weekOf(t);
+  let wk = params.week ? Number(params.week) : (curWeek && curWeek > 0 ? curWeek : 1);
+  if (!(wk >= 1 && wk <= 18)) wk = 1;
+
+  root.appendChild(h('div.page-head',
+    h('div', h('h1', 'Entraînements'), h('div.sub', '18 semaines · 5 séances de musculation + 3 courses par semaine · progression planifiée')),
+    curWeek > 0 ? h('div.page-actions', h('a.btn', { href: '#/entrainements/' + curWeek }, 'Semaine en cours')) : null));
+
+  // timeline des blocs
+  const bar = h('div.bloc-bar', Object.entries(BLOCS).map(([, b]) => h('div', { style: { flex: String(b.weeks[1] - b.weeks[0] + 1), background: b.color }, title: b.name })));
+  root.appendChild(h('section.card',
+    h('div.card-head', h('h3', 'Périodisation'), h('span.small.muted', 'Semaines de récupération : S4, S8, S12, S16 · Tests : S4, S12, S18')),
+    bar,
+    h('div.grid.cols-3.mt-16', Object.entries(BLOCS).map(([n, b]) => h('div',
+      h('div.row', h('span.dot-cat', { style: { background: b.color } }), h('b', `Bloc ${n} · ${b.name}`), h('span.small.muted', `S${b.weeks[0]}–S${b.weeks[1]}`)),
+      h('p.small.text2.mt-8', b.goal)))),
+  ));
+
+  // sélecteur de semaine
+  const chips = h('div.row.wrap', { style: { gap: '6px' } }, Array.from({ length: 18 }, (_, i) => i + 1).map((n) => h('a.chip' + (n === wk ? '.on' : ''), { href: '#/entrainements/' + n, title: WEEKS[n].title }, `S${n}${WEEKS[n].type === 'deload' ? ' ↓' : WEEKS[n].type === 'test' ? ' ★' : ''}`)));
+  root.appendChild(h('div.section-title', h('h2', 'Programme semaine par semaine')));
+  root.appendChild(chips);
+  root.appendChild(weekDetail(wk, ctx));
+
+  // gabarit hebdo + principes
+  root.appendChild(h('div.section-title', h('h2', 'Structure et principes')));
+  root.appendChild(h('div.grid.cols-2',
+    h('section.card',
+      h('div.card-head', h('h3', icon('calendar', 18), 'Semaine type')),
+      h('table.table', h('tbody', [1, 2, 3, 4, 5, 6, 0].map((d) => {
+        const tp = TEMPLATE[d];
+        return h('tr', h('td', h('b', DAY_NAMES[d])),
+          h('td', tp.lift ? h('span.tag.lift', SESSIONS[tp.lift].name) : null, ' ', tp.run ? h('span.tag.run', RUN_KIND_LABEL[tp.run]) : null, tp.rest ? h('span.tag.rest', 'Récupération') : null),
+          h('td.small.muted', MOBILITY[tp.mobility].name));
+      }))),
+      h('ul.cues.mt-12', TEMPLATE_RATIONALE.map((r) => h('li', r)))),
+    h('section.card',
+      h('div.card-head', h('h3', icon('bolt', 18), 'Règles de progression')),
+      h('ul.cues',
+        h('li', h('b', 'RPE et réserve : '), 'chaque série est prescrite avec un RPE (effort sur 10). RPE 7 = 3 répétitions en réserve. On ne va jamais à l’échec sur les mouvements principaux.'),
+        h('li', h('b', 'Double progression : '), 'dans une fourchette (ex. 8-12), augmente d’abord les répétitions. Quand toutes les séries atteignent le haut de la fourchette au RPE prévu, ajoute la plus petite charge possible.'),
+        h('li', h('b', 'Suggestions automatiques : '), 'l’application calcule une charge à partir de ta meilleure série de la dernière séance (formule d’Epley ajustée au RPE), plafonnée à +7,5 %.'),
+        h('li', h('b', 'Récupération planifiée : '), '3 semaines de charge puis 1 semaine allégée (−10 % de charge, moitié moins de séries). C’est là que le corps assimile le travail.'),
+        h('li', h('b', 'Course : '), '80 % du temps en endurance fondamentale. Une seule séance intense par semaine. Volume en hausse d’environ 10 % par semaine hors récupération.'),
+        h('li', h('b', 'Signaux d’alerte : '), 'douleur articulaire ou tendineuse qui persiste plus de 48 h, FC de repos +7 bpm plusieurs jours, sommeil dégradé : allège ou décale (bouton « Déplacer » sur la séance).'),
+        h('li', h('b', 'En déficit calorique : '), 'priorité à la qualité et aux protéines. Garder sa force est déjà une victoire ; la progression vient surtout des blocs 2 et 3.'),
+      )),
+  ));
+
+  // bibliothèque des séances
+  root.appendChild(h('div.section-title', h('h2', `Les 5 séances de musculation · prescriptions S${wk}`)));
+  root.appendChild(h('div.grid.cols-2', Object.values(SESSIONS).map((s) => sessionCard(s, wk, ctx))));
+}
+
+function weekDetail(n, ctx) {
+  const w = WEEKS[n];
+  const s = weekSummary(n, ctx);
+  const runs = RUNS[n];
+  const vd = ctx.runRef?.vdot;
+  const runRow = (k) => {
+    const spec = runs[k];
+    const tot = runTotals(spec, vd);
+    return h('div.metric-line', h('span.k', h('span.tag.run', RUN_KIND_LABEL[k]), ' ', spec.title), h('span.v', tot.sec ? `≈ ${Math.round(tot.sec / 60)} min` : 'chrono'));
+  };
+  const roles = ['main', 'sec', 'acc', 'core'];
+  return h('section.card.mt-12',
+    h('div.card-head',
+      h('div', h('h3', `Semaine ${n} · ${w.title}`), h('div.sub', `${fmtDate.medium(s.dates[0])} → ${fmtDate.medium(s.dates[6])} · Bloc ${w.bloc} ${BLOCS[w.bloc].name}`)),
+      h('span.tag.' + (w.type === 'deload' ? 'deload' : w.type === 'test' ? 'test' : 'lift'), WEEK_TYPE_LABEL[w.type])),
+    h('p.text2', w.note),
+    h('div.grid.cols-2.mt-12',
+      h('div',
+        h('h4', 'Musculation : séries × répétitions'),
+        h('table.table.compact.mt-8', h('tbody', roles.map((r) => h('tr', h('td', ROLE_LABEL[r]), h('td', prescription(n, r).map((g) => `${g.sets} × ${g.reps}${g.rpe !== '—' ? ` @ RPE ${g.rpe}` : ''}${g.label ? ` (${g.label})` : ''}`).join(' + ')), h('td.small.muted', ROLE_REST[r].text)))))),
+      h('div', h('h4', 'Course à pied'), h('div.mt-8', ['EF', 'Q', 'SL'].map(runRow)))),
+    h('h4.mt-16', 'Jours de la semaine'),
+    h('div.table-scroll.mt-8', h('table.table.compact', h('tbody', s.dates.map((d) => {
+      const st = dayStatus(d, ctx);
+      const p = st.plan;
+      return h('tr.click', { onclick: () => { location.hash = '#/jour/' + d; } },
+        h('td', fmtDate.shortW(d)),
+        h('td', p.lift ? h('span.tag.lift', SESSIONS[p.lift.key].short) : null, ' ', p.run ? h('span.tag.run', p.runSpec?.isTest ? 'Test 5 km' : RUN_KIND_LABEL[p.run.kind]) : null, p.rest ? h('span.tag.rest', 'Repos') : null),
+        h('td', st.counted || st.status === 'en_cours' ? h('span.pill.st-' + st.status, `${STATUS_LABEL[st.status]} · ${st.rate} %`) : h('span.small.muted', STATUS_LABEL[st.status])));
+    })))),
+  );
+}
+
+function sessionCard(s, wk, ctx) {
+  return h('section.card.session-card',
+    h('div.card-head', h('div', h('h3', icon('dumbbell', 18), s.name), h('div.sub', s.focus)), h('span.small.muted', liftSummary(wk, s))),
+    h('div.presc', s.muscles.map((m) => h('span.chip', m))),
+    h('div.table-scroll', h('table.table.compact',
+      h('thead', h('tr', h('th', 'Exercice'), h('th', 'Prescription'), h('th', 'Repos'))),
+      h('tbody', s.exercises.map((e) => {
+        const def = EXERCISES[e.ex];
+        const g = prescription(wk, e.role);
+        return h('tr',
+          h('td', h('details', h('summary', h('b', exName(e.ex, ctx.settings)), h('div.small.muted', `${ROLE_LABEL[e.role]} · ${def.muscles.join(', ')}`)), h('ul.cues', def.cues.map((c) => h('li', c))), h('p.small.muted', 'Alternative : ' + def.alt))),
+          h('td.small', g.map((x) => `${x.sets} × ${x.reps}${x.rpe !== '—' ? ` @ ${x.rpe}` : ''}`).join(' + ')),
+          h('td.small.muted', ROLE_REST[e.role].text));
+      })))),
+  );
+}
+
+export { START, END, dayPlan, fmtNum };

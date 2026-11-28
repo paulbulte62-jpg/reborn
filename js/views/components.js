@@ -1,0 +1,307 @@
+// Blocs partagés entre le dashboard et la fiche journée.
+import { state, patchDay, updateSettings } from '../store.js';
+import { h, icon, toast, modal, numberInput, scale, progressBar, field, confirmDialog } from '../ui.js';
+import { ring } from '../charts.js';
+import { dayStatus, STATUS_LABEL, recoveryScore, TASK_LABELS } from '../stats.js';
+import { SESSIONS } from '../exercises.js';
+import { RUN_KIND_LABEL, dayPlan, weekDates, WEEKS, prescription, inProgram } from '../program.js';
+import { runTotals, ZONES, zonePaceText, zoneHrText } from '../running.js';
+import { fmtNum, fmtDate, fmtDuration, fmtPace, round, addDays, todayISO } from '../util.js';
+import { requestRender } from '../bus.js';
+
+// ------------------------------------------------------------------ checklist
+export function checklistCard(iso, ctx, { compact = false } = {}) {
+  const st = dayStatus(iso, ctx);
+  if (!st.plan) return h('div');
+  const toggle = (item) => {
+    const day = state.days.get(iso) || { date: iso };
+    const checks = { ...(day.checks || {}) };
+    const nv = !item.done;
+    if (nv === item.auto) delete checks[item.key]; else checks[item.key] = nv;
+    patchDay(iso, { checks });
+    requestRender();
+  };
+  const hints = {
+    lift: 'Coché automatiquement quand tu termines la séance',
+    run: 'Coché automatiquement quand tu enregistres la course',
+    steps: `Auto : ${fmtNum(ctx.settings.steps.goal)} pas`,
+    kcal: 'Auto : dès que des calories sont saisies',
+    nutrition: `Auto : calories à ±${ctx.settings.nutrition.kcalTolerance} % et protéines ≥ 90 %`,
+    water: `Auto : ${fmtNum(ctx.targets.waterMl / 1000, 1)} L`,
+    mobility: 'À cocher toi-même',
+    measure: 'Auto : dès qu’un poids est saisi ce jour',
+    photos: 'Auto : dès qu’une photo est ajoutée ce jour',
+  };
+  const labelFor = (key) => {
+    if (key === 'lift' && st.plan.session) return `Musculation · ${st.plan.session.name}`;
+    if (key === 'run' && st.plan.runSpec) return `Course · ${st.plan.runSpec.type}`;
+    if (key === 'mobility') return `${st.plan.mobilitySpec.name} (${st.plan.mobilitySpec.min} min)`;
+    return TASK_LABELS[key];
+  };
+  const list = h('div.checklist', st.items.map((it) => h('button.check' + (it.done ? '.done' : ''), { type: 'button', onclick: () => toggle(it), 'aria-pressed': it.done ? 'true' : 'false' },
+    h('span.check-box', icon('check', 16)),
+    h('span.check-label', labelFor(it.key), compact ? null : h('div.check-meta', it.overridden ? 'Modifié manuellement' : hints[it.key])),
+  )));
+  const canValidate = iso <= ctx.today;
+  const validate = async () => {
+    if (st.validated) {
+      patchDay(iso, { validatedAt: undefined });
+      toast('Journée rouverte');
+    } else {
+      patchDay(iso, { validatedAt: new Date().toISOString() });
+      toast(`Journée validée : ${st.rate} % · ${STATUS_LABEL[st.rate >= ctx.settings.status.success ? 'reussie' : st.rate >= ctx.settings.status.partial ? 'partielle' : 'non_realisee']}`);
+    }
+    requestRender();
+  };
+  return h('section.card',
+    h('div.card-head',
+      h('h3', icon('check', 18), 'Checklist du jour'),
+      h('div.row', h('span.num.text2', `${st.done}/${st.total} · ${st.rate} %`), h('span.pill.st-' + st.status, STATUS_LABEL[st.status]))),
+    progressBar(st.rate, { label: 'Taux de réalisation' }),
+    h('div.mt-12', list),
+    canValidate
+      ? h('div.mt-12.row.between.wrap',
+        h('span.small.muted', st.validated ? `Validée le ${new Date(st.day.validatedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Valide ta journée une fois terminée : le taux de réalisation est figé dans tes statistiques (tu peux encore la modifier).'),
+        h('button.btn' + (st.validated ? '' : '.primary'), { type: 'button', onclick: validate }, st.validated ? 'Rouvrir la journée' : 'Valider ma journée'))
+      : h('p.small.muted.mt-12', 'Journée à venir : la validation sera possible le jour même.'),
+  );
+}
+
+// ------------------------------------------------------------------ séances du jour
+export function liftSummary(week, session) {
+  const groups = session.exercises.map((e) => prescription(week, e.role)[0]);
+  const sets = groups.reduce((a, g) => a + (g?.sets || 0), 0);
+  return `${session.exercises.length} exercices · ${sets} séries`;
+}
+
+export function sessionCards(iso, ctx) {
+  const plan = dayPlan(iso, ctx.settings);
+  const out = [];
+  if (!plan) return out;
+  if (plan.isStart) {
+    out.push(h('section.card.session-card.rest',
+      h('div.card-head', h('h3', icon('star', 18), 'Jour 0 · Bilan de départ'), h('span.tag.rest', 'Pas de séance')),
+      h('ul.cues',
+        h('li', 'Pèse-toi le matin à jeun (après les toilettes) et prends tes mensurations.'),
+        h('li', 'Prends tes 3 photos de départ (face, profil, dos) : même lumière, même tenue, même distance.'),
+        h('li', 'Vérifie tes paramètres : chrono de course récent, FC max et FC de repos si tu les connais.'),
+        h('li', 'Commence le suivi de tes repas aujourd’hui pour calibrer tes habitudes.')),
+      h('div.row.wrap', h('a.btn.sm', { href: '#/evolution' }, 'Mesures & photos'), h('a.btn.sm', { href: '#/parametres' }, 'Paramètres'), h('a.btn.sm', { href: '#/entrainements' }, 'Voir le programme')),
+    ));
+  }
+  if (plan.lift) {
+    const s = SESSIONS[plan.lift.key];
+    const wo = state.workouts.get(`${iso}_${plan.lift.key}`);
+    const status = wo?.status === 'done' ? 'Terminée' : wo ? 'En cours' : 'À faire';
+    out.push(h('section.card.session-card',
+      h('div.card-head',
+        h('div', h('h3', icon('dumbbell', 18), s.name), h('div.sub', s.focus)),
+        h('span.tag.lift', status)),
+      h('p.small.text2', `${liftSummary(plan.lift.week, s)} · ${WEEKS[plan.lift.week].title}`),
+      h('div.presc', s.muscles.map((m) => h('span.chip', m))),
+      h('div.row.wrap', h('a.btn.primary.sm', { href: `#/seance/${iso}/${plan.lift.key}` }, wo?.status === 'done' ? 'Voir la séance' : 'Ouvrir la séance'),
+        h('button.btn.sm.ghost', { type: 'button', onclick: () => moveDialog(iso, 'lift', ctx) }, icon('move', 16), 'Déplacer')),
+    ));
+  }
+  if (plan.run && plan.runSpec) {
+    const spec = plan.runSpec;
+    const tot = runTotals(spec, ctx.runRef?.vdot);
+    const logged = ctx.runs.get(iso) || [];
+    const main = (spec.blocks || []).find((b) => b.zone && b.zone !== 'E' && b.zone !== 'R') || spec.blocks[0];
+    out.push(h('section.card.session-card.run',
+      h('div.card-head',
+        h('div', h('h3', icon('run', 18), spec.title), h('div.sub', `${RUN_KIND_LABEL[spec.kind]} · ${spec.type}`)),
+        h('span.tag.run', logged.length ? 'Enregistrée' : 'À faire')),
+      h('p.small.text2', spec.objective),
+      h('p.small.muted', [
+        tot.sec ? `Durée ≈ ${Math.round(tot.sec / 60)} min${spec.isTest ? ' + test' : ''}` : null,
+        tot.km ? `≈ ${fmtNum(tot.km, 1)} km` : null,
+        main?.zone ? `Zone ${ZONES[main.zone]?.name}` : null,
+      ].filter(Boolean).join(' · ')),
+      logged.length ? h('p.small', logged.map((r) => `${fmtNum(r.distanceKm, 2)} km en ${fmtDuration(r.durationS)} (${fmtPace(r.durationS / r.distanceKm)})`).join(' · ')) : null,
+      h('div.row.wrap', h('a.btn.primary.sm', { href: `#/course/${iso}` }, logged.length ? 'Détail & modifier' : 'Détail & enregistrer'),
+        h('button.btn.sm.ghost', { type: 'button', onclick: () => moveDialog(iso, 'run', ctx) }, icon('move', 16), 'Déplacer')),
+    ));
+  }
+  if (!plan.lift && !plan.run && !plan.isStart) {
+    out.push(h('section.card.session-card.rest',
+      h('div.card-head', h('h3', icon('moon', 18), 'Jour de récupération'), h('span.tag.rest', 'Repos')),
+      h('p.small.text2', 'Pas de séance : c’est pendant la récupération que le corps s’adapte. Garde tes 10 000 pas, une bonne nutrition et la routine de récupération active.'),
+    ));
+  }
+  return out;
+}
+
+export function mobilityCard(iso, ctx) {
+  const plan = dayPlan(iso, ctx.settings);
+  if (!plan) return h('div');
+  const m = plan.mobilitySpec;
+  return h('details.card', { open: window.matchMedia('(min-width: 768px)').matches || undefined },
+    h('summary', h('div.row.between', h('h3.row', icon('heart', 18), m.name), h('span.chip', `${m.min} min`))),
+    h('ul.cues.mt-12', m.items.map((i) => h('li', i))),
+  );
+}
+
+// Déplacer une séance (échange avec la séance du même type le jour cible).
+export function moveDialog(iso, slot, ctx) {
+  const plan = dayPlan(iso, ctx.settings);
+  const item = plan[slot];
+  if (!item) return;
+  const options = [];
+  for (let i = -6; i <= 6; i++) {
+    if (!i) continue;
+    const d = addDays(iso, i);
+    if (!inProgram(d)) continue;
+    const p = dayPlan(d, ctx.settings);
+    const desc = [p.lift ? SESSIONS[p.lift.key].short : null, p.run ? RUN_KIND_LABEL[p.run.kind] : null].filter(Boolean).join(' + ') || 'repos';
+    options.push({ d, label: `${fmtDate.shortW(d)} — ${desc}` });
+  }
+  const sel = h('select', options.map((o) => h('option', { value: o.d }, o.label)));
+  const what = slot === 'lift' ? SESSIONS[item.key].name : (plan.runSpec?.title || 'Course');
+  const body = h('div.stack',
+    h('p', `Déplacer « ${what} » vers :`),
+    sel,
+    h('p.small.muted', 'Si le jour choisi a déjà une séance du même type, les deux sont échangées. Tes statistiques suivent le nouveau planning.'),
+  );
+  modal({
+    title: 'Déplacer une séance',
+    body,
+    actions: [
+      { label: 'Rétablir la semaine', onClick: async () => {
+        const ok = await confirmDialog({ title: 'Rétablir le plan', text: 'Annuler tous les déplacements de cette semaine ?' });
+        if (!ok) return false;
+        updateSettings((s) => { for (const d of weekDates(plan.week)) delete s.overrides[d]; });
+        toast('Plan d’origine rétabli');
+        requestRender();
+      } },
+      { label: 'Remplacer par du repos', onClick: () => {
+        updateSettings((s) => { s.overrides[iso] = { ...(s.overrides[iso] || {}), [slot]: null }; });
+        toast('Séance retirée de ce jour');
+        requestRender();
+      } },
+      { label: 'Déplacer', primary: true, onClick: () => {
+        const target = sel.value;
+        const tp = dayPlan(target, ctx.settings);
+        updateSettings((s) => {
+          s.overrides[target] = { ...(s.overrides[target] || {}), [slot]: item };
+          s.overrides[iso] = { ...(s.overrides[iso] || {}), [slot]: tp[slot] || null };
+        });
+        toast(`Séance déplacée au ${fmtDate.medium(target)}`);
+        requestRender();
+      } },
+    ],
+  });
+}
+
+// ------------------------------------------------------------------ pas
+export function stepsCard(iso, ctx) {
+  const day = state.days.get(iso) || {};
+  const goal = ctx.settings.steps.goal;
+  const steps = day.steps || 0;
+  const pct = goal ? (steps / goal) * 100 : 0;
+  const box = h('div.ring-box', ring(pct, { size: 92, stroke: 8, color: 'var(--steps)' }), h('div.ring-text', h('div', `${Math.round(Math.min(pct, 999))} %`, h('small', 'objectif'))));
+  return h('section.card',
+    h('div.card-head', h('h3', icon('steps', 18), 'Pas'), steps >= goal ? h('span.pill.st-reussie', 'Objectif atteint') : h('span.chip', `Objectif ${fmtNum(goal)}`)),
+    h('div.row', box,
+      h('div.grow.stack', { style: { gap: '8px' } },
+        h('div.stat-value', fmtNum(steps), h('span.u', 'pas')),
+        h('div.small.muted', steps >= goal ? `+${fmtNum(steps - goal)} au-delà de l’objectif` : `Encore ${fmtNum(goal - steps)} pas`),
+        numberInput({ value: day.steps, inputmode: 'numeric', placeholder: 'Saisir les pas', onChange: (v) => { patchDay(iso, { steps: v === null ? undefined : Math.round(v) }); requestRender(); } }),
+        day.sources?.steps ? h('div.small.muted', `Source : ${day.sources.steps}`) : null,
+      )),
+  );
+}
+
+// ------------------------------------------------------------------ hydratation
+export function waterCard(iso, ctx) {
+  const day = state.days.get(iso) || {};
+  const goal = ctx.targets.waterMl;
+  const ml = day.waterMl || 0;
+  const add = (d) => { patchDay(iso, { waterMl: Math.max(0, ml + d) }); requestRender(); };
+  return h('section.card',
+    h('div.card-head', h('h3', icon('drop', 18), 'Hydratation'), ml >= goal ? h('span.pill.st-reussie', 'Objectif atteint') : h('span.chip', `Objectif ${fmtNum(goal / 1000, 1)} L`)),
+    h('div.row.between', h('div.stat-value', fmtNum(ml / 1000, 2), h('span.u', 'L')), h('span.small.muted', `${Math.round((ml / goal) * 100)} %`)),
+    h('div.mt-8', progressBar((ml / goal) * 100, { color: 'var(--water)', label: 'Hydratation' })),
+    h('div.water-btns.mt-12',
+      h('button.btn.sm', { type: 'button', onclick: () => add(250) }, '+ 250 ml'),
+      h('button.btn.sm', { type: 'button', onclick: () => add(500) }, '+ 500 ml'),
+      h('button.btn.sm', { type: 'button', onclick: () => add(750) }, '+ 750 ml'),
+      h('button.btn.sm.ghost', { type: 'button', onclick: () => add(-250), disabled: ml <= 0 }, '− 250 ml')),
+    h('p.small.muted.mt-8', 'Ajoute environ 0,5 L par heure d’entraînement.'),
+  );
+}
+
+// ------------------------------------------------------------------ nutrition (résumé)
+export function macroRows(nut, t) {
+  const rows = [
+    ['Protéines', nut.protein, t.protein, 'var(--c-blue)'],
+    ['Glucides', nut.carbs, t.carbs, 'var(--c-yellow)'],
+    ['Lipides', nut.fat, t.fat, 'var(--c-magenta)'],
+    ['Fibres', nut.fiber, t.fiber, 'var(--c-aqua)'],
+  ];
+  return rows.map(([k, v, target, color]) => h('div.macro',
+    h('span', h('span.dot-cat', { style: { background: color, marginRight: '7px' } }), k),
+    progressBar(target ? ((v || 0) / target) * 100 : 0, { color, small: true, label: k }),
+    h('span.v', `${v === null || v === undefined ? '–' : fmtNum(v, 0)} / ${fmtNum(target)} g`)));
+}
+
+export function nutritionSummaryCard(iso, ctx) {
+  const st = dayStatus(iso, ctx);
+  const nut = st.nut;
+  const t = ctx.targets;
+  const kcal = nut.kcal || 0;
+  const pct = (kcal / t.kcal) * 100;
+  const diff = nut.kcal > 0 ? nut.kcal - t.kcal : null;
+  const day = st.day || {};
+  return h('section.card',
+    h('div.card-head', h('h3', icon('apple', 18), 'Nutrition'), h('a.btn.sm', { href: `#/nutrition/${iso}` }, 'Saisir')),
+    h('div.row',
+      h('div.ring-box', ring(pct, { size: 92, stroke: 8, color: pct > 105 ? 'var(--serious)' : 'var(--nutri)' }), h('div.ring-text', h('div', fmtNum(kcal), h('small', `/ ${fmtNum(t.kcal)}`)))),
+      h('div.grow',
+        h('div.metric-line', h('span.k', 'Consommées'), h('span.v', nut.kcal > 0 ? `${fmtNum(nut.kcal)} kcal` : 'non renseigné')),
+        h('div.metric-line', h('span.k', 'Écart à l’objectif'), h('span.v' + (diff === null ? '' : Math.abs(diff) <= t.kcal * 0.1 ? '.delta-good' : '.delta-bad'), diff === null ? '–' : `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmtNum(Math.abs(diff))} kcal`)),
+        day.kcalWatchTotal ? h('div.metric-line', h('span.k', 'Bilan selon la montre'), h('span.v', `${fmtNum(nut.kcal - day.kcalWatchTotal)} kcal`)) : null,
+      )),
+    h('div.mt-12', macroRows(nut, t)),
+  );
+}
+
+// ------------------------------------------------------------------ récupération
+export function recoveryCard(iso, ctx, { editable = true } = {}) {
+  const day = state.days.get(iso) || {};
+  const rec = recoveryScore(iso, ctx);
+  const save = (k, v) => { patchDay(iso, { [k]: v ?? undefined }); requestRender(); };
+  const scoreBox = rec
+    ? h('div.row',
+      h('div.ring-box', ring(rec.score, { size: 72, stroke: 7, color: rec.level === 'good' ? 'var(--good)' : rec.level === 'warn' ? 'var(--warning)' : 'var(--critical)' }), h('div.ring-text', String(rec.score))),
+      h('div.grow', h('b', rec.level === 'good' ? 'Bonne récupération' : rec.level === 'warn' ? 'Récupération moyenne' : 'Récupération basse'), h('p.small.text2', rec.advice)))
+    : h('p.small.muted', 'Renseigne au moins ton sommeil ou ta fatigue (et un autre indicateur) pour obtenir ton indicateur de récupération.');
+  if (!editable) return h('section.card', h('div.card-head', h('h3', icon('moon', 18), 'Récupération')), scoreBox);
+  return h('section.card',
+    h('div.card-head', h('h3', icon('moon', 18), 'Récupération & ressenti')),
+    scoreBox,
+    h('div.divider'),
+    h('div.fields',
+      field('Sommeil', numberInput({ value: day.sleepH, unit: 'h', placeholder: '7,5', onChange: (v) => save('sleepH', v) })),
+      field('FC au repos', numberInput({ value: day.restingHr, unit: 'bpm', inputmode: 'numeric', onChange: (v) => save('restingHr', v === null ? null : Math.round(v)) }), 'Le matin, au réveil'),
+    ),
+    h('div.stack.mt-12', { style: { gap: '10px' } },
+      h('div.switch-row', h('span.small.text2', 'Qualité du sommeil (1 mauvaise → 5 excellente)'), scale({ value: day.sleepQuality, onChange: (v) => save('sleepQuality', v), ariaLabel: 'Qualité du sommeil' })),
+      h('div.switch-row', h('span.small.text2', 'Fatigue (1 en forme → 5 épuisé)'), scale({ value: day.fatigue, onChange: (v) => save('fatigue', v), ariaLabel: 'Fatigue' })),
+      h('div.switch-row', h('span.small.text2', 'Courbatures (1 aucune → 5 fortes)'), scale({ value: day.soreness, onChange: (v) => save('soreness', v), ariaLabel: 'Courbatures' })),
+      h('div.switch-row', h('span.small.text2', 'Motivation (1 faible → 5 très forte)'), scale({ value: day.motivation, onChange: (v) => save('motivation', v), ariaLabel: 'Motivation' })),
+    ),
+    rec ? h('details.mt-12', h('summary.small.muted', 'Comment ce score est calculé'), h('p.small.text2.mt-8', 'Moyenne pondérée : sommeil (30 %, 8 h = maximum), qualité du sommeil (15 %), fatigue (20 %), courbatures (15 %), motivation (10 %), écart de FC de repos à ta moyenne des 7 derniers relevés (10 %, +8 bpm = minimum). Seuls les éléments renseignés comptent.'),
+      h('ul.cues', rec.comps.map((c) => h('li', `${c.label} : ${Math.round(c.v * 100)} / 100`)))) : null,
+  );
+}
+
+export function dayNoteCard(iso) {
+  const day = state.days.get(iso) || {};
+  const ta = h('textarea', { rows: 3, placeholder: 'Ressenti, douleur, contexte, victoire du jour…' });
+  ta.value = day.note || '';
+  ta.addEventListener('change', () => { patchDay(iso, { note: ta.value.trim() || undefined }); toast('Note enregistrée'); });
+  return h('section.card', h('div.card-head', h('h3', icon('note', 18), 'Notes personnelles')), ta);
+}
+
+export { todayISO, round, zonePaceText, zoneHrText };
