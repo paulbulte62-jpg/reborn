@@ -5,6 +5,8 @@ import { computeTargets, ACTIVITY_LEVELS, adaptiveTdee } from '../nutrition.js';
 import { ZONES, zonePaceText, zoneHrText, predictTime } from '../running.js';
 import { EXERCISES } from '../exercises.js';
 import { allExerciseIds } from '../stats.js';
+import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT } from '../program.js';
+import { programForm } from './programsetup.js';
 import { fmtNum, fmtDuration, parseDuration, isISODate, round, fmtDate } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -15,6 +17,8 @@ export function render(root) {
   const s = ctx.settings;
   const t = computeTargets(s);
   root.appendChild(h('div.page-head', h('div', h('h1', 'Paramètres'), h('div.sub', 'Toutes les hypothèses du programme sont ici, explicites et modifiables.'))));
+
+  root.appendChild(programCard(ctx));
 
   // ---------------------------------------------------------------- profil
   const snap = bodySnapshot(ctx);
@@ -83,6 +87,38 @@ export function render(root) {
   // ---------------------------------------------------------------- montre & données
   root.appendChild(h('div.grid.cols-2.mt-16', watchCard(), accessCard()));
   root.appendChild(dataCard());
+}
+
+function programCard(ctx) {
+  const p = PROGRAM;
+  const goal = p.goal.type !== 'general' ? `${GOALS[p.goal.type].short} le ${fmtDate.medium(p.goal.date)}${p.goal.targetTime ? ` (objectif ${fmtDuration(p.goal.targetTime)})` : ''}` : 'Forme générale / transformation';
+  const open = () => {
+    const form = programForm(ctx.settings);
+    modal({
+      title: 'Mon programme', body: form.el, wide: true,
+      actions: [{ label: 'Annuler' }, { label: 'Appliquer ce programme', primary: true, onClick: async () => {
+        const v = form.getValue();
+        if (!v) { toast('Corrige d’abord les points signalés en rouge', 'err'); return false; }
+        const started = ctx.today >= START && [...state.workouts.values()].length + [...state.runs.values()].length > 0;
+        if (started && !(await confirmDialog({ title: 'Recalculer le programme', text: 'Le calendrier, les séances prévues et les statistiques seront recalculés avec cette configuration. Tes séances, courses et mesures déjà enregistrées sont conservées. Les séances déplacées à la main sont réinitialisées.', confirmLabel: 'Recalculer' }))) return false;
+        updateSettings((s) => {
+          s.program = v.program;
+          s.overrides = {};
+          if (v.ref) { s.running.refDist = v.ref.dist; s.running.refTime = v.ref.time; if (!s.running.refDate) s.running.refDate = ctx.today; }
+        });
+        toast('Programme mis à jour');
+        requestRender();
+      } }],
+    });
+  };
+  return h('section.card.accent',
+    h('div.card-head', h('h3', icon('calendar', 18), 'Mon programme'), h('button.btn.primary.sm', { type: 'button', onclick: open }, icon('edit', 16), 'Modifier')),
+    h('div.kv',
+      h('dt', 'Période'), h('dd', `${fmtDate.medium(START)} → ${fmtDate.medium(END)} (${WEEKS_COUNT} semaines)`),
+      h('dt', 'Objectif'), h('dd', goal),
+      h('dt', 'Musculation'), h('dd', p.lifts ? `${p.lifts} séance(s) par semaine · niveau ${LEVELS[p.liftLevel].label.toLowerCase()}` : 'Aucune'),
+      h('dt', 'Course à pied'), h('dd', p.runs ? `${p.runs} séance(s) par semaine · niveau ${LEVELS[p.runLevel].label.toLowerCase()}` : 'Aucune')),
+    h('p.small.muted.mt-8', 'Change de sports, de nombre de séances, de niveau ou d’objectif (5 km, 10 km, semi, marathon) : tout le programme est recalculé.'));
 }
 
 function nutritionCard(ctx, t) {

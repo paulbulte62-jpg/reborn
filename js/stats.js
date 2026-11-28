@@ -4,11 +4,11 @@
 // passée met automatiquement toutes les statistiques à jour.
 
 import { state, foodByDate, runsByDate, workoutsByDate } from './store.js';
-import { START, END, TOTAL_DAYS, WEEKS, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS } from './program.js';
+import { START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS, configureProgram, PROGRAM, LEVEL_VDOT, GOALS } from './program.js';
 import { computeTargets, dayNutrition, nutritionRespected, trend, trendAt } from './nutrition.js';
 import { EXERCISES, SESSIONS } from './exercises.js';
 import { runningReference } from './running.js';
-import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp } from './util.js';
+import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp, fmtDate } from './util.js';
 
 export const TASK_LABELS = {
   lift: 'Musculation terminée',
@@ -28,6 +28,7 @@ export const STATUS_LABEL = {
 
 export function buildCtx(today = todayISO()) {
   const settings = state.settings;
+  configureProgram(settings);
   const targets = computeTargets(settings);
   const ctx = {
     today, settings, targets,
@@ -41,6 +42,8 @@ export function buildCtx(today = todayISO()) {
   ctx.bfTrend = trend(bfs, 10);
   ctx.photoDates = new Set([...state.photos.values()].map((p) => p.date));
   ctx.runRef = runningReference(settings, [...state.runs.values()]);
+  // VDOT servant seulement à estimer durées et distances des séances (pas à afficher des allures)
+  ctx.planVdot = ctx.runRef?.vdot || LEVEL_VDOT[PROGRAM?.runLevel || 'intermediaire'];
   return ctx;
 }
 
@@ -422,9 +425,9 @@ export function badges(ctx, g = globalStats(ctx)) {
   const validatedDays = [...state.days.values()].filter((d) => d.validatedAt && inProgram(d.date)).length;
   add('first_day', 'Premier pas', 'Valider ta première journée', validatedDays > 0, `${validatedDays} journée(s) validée(s)`);
   let fullWeek = false;
-  for (let n = 1; n <= 18; n++) {
+  for (let n = 1; n <= WEEKS_COUNT; n++) {
     const s = weekSummary(n, ctx);
-    if (s.finished && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned && s.liftsPlanned > 0) { fullWeek = true; break; }
+    if (s.finished && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned && s.liftsPlanned + s.runsPlanned > 0) { fullWeek = true; break; }
   }
   add('week_full', 'Semaine parfaite', 'Réaliser toutes les séances prévues d’une semaine', fullWeek);
   for (const k of [7, 14, 30, 60]) add('streak' + k, `Série de ${k}`, `${k} journées réussies d’affilée`, g.bestStreak >= k, `Record : ${g.bestStreak}`);
@@ -432,7 +435,12 @@ export function badges(ctx, g = globalStats(ctx)) {
   add('steps500k', '500 000 pas', 'Cumuler 500 000 pas', g.totalSteps >= 500000, `${fmtNum(g.totalSteps)} pas`);
   add('steps1m', 'Million de pas', 'Cumuler 1 000 000 de pas', g.totalSteps >= 1000000, `${fmtNum(g.totalSteps)} pas`);
   const liftsTotal = [...state.workouts.values()].filter((w) => w.status === 'done').length;
-  for (const k of [25, 50, 90]) add('lifts' + k, `${k} séances`, k === 90 ? 'Toutes les séances de musculation du programme' : `${k} séances de musculation terminées`, liftsTotal >= k, `${liftsTotal} / ${k}`);
+  const allLifts = g.totalLiftsPlanned;
+  if (allLifts > 0) {
+    const steps = [...[25, 50].filter((k) => k < allLifts), allLifts];
+    for (const k of steps) add('lifts' + k, `${k} séances`, k === allLifts ? 'Toutes les séances de musculation du programme' : `${k} séances de musculation terminées`, liftsTotal >= k, `${liftsTotal} / ${k}`);
+  }
+  if (g.totalRunsPlanned > 0) add('runs_all', 'Toutes les courses', 'Réaliser toutes les courses du programme', g.runsDone >= g.totalRunsPlanned, `${g.runsDone} / ${g.totalRunsPlanned}`);
   const prs = prCount(ctx);
   add('pr1', 'Premier record', 'Battre un record personnel', prs >= 1, `${prs} record(s)`);
   add('pr10', '10 records', 'Battre 10 records personnels', prs >= 10, `${prs} / 10`);
@@ -460,7 +468,8 @@ export function badges(ctx, g = globalStats(ctx)) {
   let faster = false;
   for (let i = 1; i < tests.length; i++) if (runPace(tests[i]) < runPace(tests[i - 1])) faster = true;
   add('faster', 'Plus rapide', 'Améliorer ton allure entre deux tests', faster, `${tests.length} test(s)`);
-  add('finisher', 'Finisher', 'Aller au bout des 18 semaines (4 avril 2027)', ctx.today >= END && g.regularity !== null, ctx.today >= END ? 'Terminé' : `${Math.max(0, diffDays(ctx.today, END))} jours restants`);
+  const race = PROGRAM && PROGRAM.goal.type !== 'general' && PROGRAM.goal.date === END;
+  add('finisher', race ? 'Finisher' : 'Jusqu’au bout', race ? `Terminer ton ${GOALS[PROGRAM.goal.type].short.toLowerCase()} (${fmtDate.medium(END)})` : `Aller au bout des ${WEEKS_COUNT} semaines (${fmtDate.medium(END)})`, ctx.today >= END && g.regularity !== null, ctx.today >= END ? 'Terminé' : `${Math.max(0, diffDays(ctx.today, END))} jours restants`);
   return B;
 }
 
@@ -468,15 +477,16 @@ export function badges(ctx, g = globalStats(ctx)) {
 export function milestones(ctx) {
   const ms = [];
   const snap = bodySnapshot(ctx);
-  for (const n of [4, 8, 12, 16, 18]) {
+  for (const [, b] of Object.entries(BLOCS)) {
+    const n = b.weeks[1];
     const date = weekEnd(n);
     const target = round(plannedWeightAt(date, ctx), 1);
     const t = date <= ctx.today ? trendAt(ctx.weightTrend, date) : null;
     const actual = t && t.x >= addDays(date, -10) ? round(t.y, 1) : null;
-    const weeks = []; for (let k = n - 3 < 1 ? 1 : (n === 18 ? 17 : n - 3); k <= n; k++) weeks.push(weekSummary(k, ctx));
+    const weeks = []; for (let k = b.weeks[0]; k <= n; k++) weeks.push(weekSummary(k, ctx));
     const counted = weeks.flatMap((w) => w.statuses.filter((s) => s.counted));
     const reg = counted.length ? Math.round(mean(counted.map((s) => s.rate))) : null;
-    ms.push({ n, date, target, actual, done: date < ctx.today, reached: actual !== null && actual <= target + 0.3, regularity: reg, label: n === 18 ? 'Fin du programme' : `Fin du bloc ${WEEKS[n].bloc}` });
+    ms.push({ n, date, target, actual, done: date < ctx.today, reached: actual !== null && actual <= target + 0.3, regularity: reg, label: n === WEEKS_COUNT ? 'Fin du programme' : `Fin du bloc ${b.name}` });
   }
   return { list: ms, snap };
 }
@@ -485,7 +495,7 @@ export function milestones(ctx) {
 export function alerts(ctx) {
   const out = [];
   const t = ctx.today;
-  if (t < START) out.push({ tone: 'info', text: `Le programme commence le dimanche 29 novembre : jour 0, mesures et photos de départ.`, href: '#/jour/' + START });
+  if (t < START) out.push({ tone: 'info', text: `Le programme commence le ${fmtDate.long(START).toLowerCase()} : mesures et photos de départ.`, href: '#/jour/' + START });
   if (t > END) out.push({ tone: 'good', text: 'Programme terminé ! Consulte ton bilan complet dans Statistiques.', href: '#/stats' });
   const y = addDays(t, -1);
   if (inProgram(y)) {

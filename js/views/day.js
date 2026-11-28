@@ -1,7 +1,7 @@
 import { state, put } from '../store.js';
 import { h, icon, numberInput, field, toast } from '../ui.js';
 import { buildCtx, dayStatus, STATUS_LABEL } from '../stats.js';
-import { inProgram, START, END, WEEKS, BLOCS, WEEK_TYPE_LABEL } from '../program.js';
+import { inProgram, START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, WEEK_TYPE_LABEL } from '../program.js';
 import { fmtDate, addDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard, mobilityCard, dayNoteCard } from './components.js';
 import { requestRender } from '../bus.js';
@@ -9,7 +9,7 @@ import { requestRender } from '../bus.js';
 export function render(root, params) {
   const iso = params.date;
   if (!inProgram(iso)) {
-    root.appendChild(h('div.card', h('h3', 'Hors programme'), h('p.muted', 'Cette date est en dehors du programme (29 novembre 2026 → 4 avril 2027).'), h('a.btn', { href: '#/jour/' + START }, 'Aller au jour 0')));
+    root.appendChild(h('div.card', h('h3', 'Hors programme'), h('p.muted', `Cette date est en dehors du programme (${fmtDate.longY(START).toLowerCase()} → ${fmtDate.longY(END).toLowerCase()}).`), h('a.btn', { href: '#/jour/' + START }, 'Aller au jour 0')));
     return;
   }
   const ctx = buildCtx();
@@ -26,7 +26,7 @@ export function render(root, params) {
         p.weekType !== 'build' ? h('span.tag.' + (p.weekType === 'deload' ? 'deload' : 'test'), WEEK_TYPE_LABEL[p.weekType]) : null,
         p.moved ? h('span.tag', 'Planning modifié') : null),
       h('h1', fmtDate.longY(iso)),
-      h('div.sub', `Jour ${p.index} sur 126${iso === ctx.today ? ' · aujourd’hui' : iso < ctx.today ? '' : ' · à venir'}`)),
+      h('div.sub', `Jour ${p.index} sur ${TOTAL_DAYS - 1}${iso === ctx.today ? ' · aujourd’hui' : iso < ctx.today ? '' : ' · à venir'}`)),
     h('div.page-actions',
       h('span.pill.st-' + st.status, STATUS_LABEL[st.status] + (st.counted || st.status === 'en_cours' ? ` · ${st.rate} %` : '')),
       h('a.icon-btn' + (inProgram(prev) ? '' : '.hidden'), { href: '#/jour/' + prev, 'aria-label': 'Jour précédent' }, icon('chevronL')),
@@ -35,7 +35,7 @@ export function render(root, params) {
   if (p.holiday || w.note) {
     root.appendChild(h('div.explain', { style: { marginBottom: '16px' } },
       h('b', `${w.title}. `), w.note, p.holiday ? h('div.mt-8', `★ ${p.holiday} : si tu dois décaler une séance, utilise « Déplacer » sur la carte de la séance.`) : null,
-      iso === END ? h('div.mt-8', 'Dernier jour : test final 5 km, pesée, mensurations et photos finales. Bravo pour ces 18 semaines.') : null));
+      iso === END ? h('div.mt-8', p.runSpec?.isRace ? 'Jour de course ! Pesée et photos finales quand tu veux : bravo pour cette préparation.' : `Dernier jour : test final, pesée, mensurations et photos finales. Bravo pour ces ${WEEKS_COUNT} semaines.`) : null));
   }
 
   root.appendChild(h('div.grid.cols-3',

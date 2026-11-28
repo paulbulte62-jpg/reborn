@@ -257,7 +257,59 @@ export const SESSIONS = {
   },
 };
 
-export const ROLE_LABEL = { main: 'Principal', sec: 'Secondaire', acc: 'Accessoire', core: 'Gainage' };
+// Séances « corps complet » (1 à 3 séances par semaine) et séance d'accessoires (6e séance).
+Object.assign(SESSIONS, {
+  FA: {
+    key: 'FA', name: 'Corps complet A', focus: 'Squat & développé couché', short: 'Complet A',
+    muscles: ['Quadriceps', 'Pectoraux', 'Dos', 'Épaules', 'Bras', 'Abdos'],
+    exercises: [
+      { ex: 'squat', role: 'main' },
+      { ex: 'bench', role: 'main' },
+      { ex: 'rowing_barre', role: 'sec' },
+      { ex: 'elev_laterales', role: 'acc' },
+      { ex: 'curl_ez', role: 'acc' },
+      { ex: 'planche', role: 'core' },
+    ],
+  },
+  FB: {
+    key: 'FB', name: 'Corps complet B', focus: 'Soulevé de terre & développé militaire', short: 'Complet B',
+    muscles: ['Ischio-jambiers', 'Fessiers', 'Épaules', 'Dos', 'Triceps', 'Abdos'],
+    exercises: [
+      { ex: 'deadlift', role: 'main' },
+      { ex: 'ohp', role: 'main' },
+      { ex: 'tractions', role: 'sec' },
+      { ex: 'fente_bulgare', role: 'sec' },
+      { ex: 'ext_triceps_poulie', role: 'acc' },
+      { ex: 'pallof', role: 'core' },
+    ],
+  },
+  FC: {
+    key: 'FC', name: 'Corps complet C', focus: 'Volume : presse, incliné, tirage', short: 'Complet C',
+    muscles: ['Quadriceps', 'Fessiers', 'Pectoraux', 'Dos', 'Épaules'],
+    exercises: [
+      { ex: 'presse', role: 'sec' },
+      { ex: 'dev_incline_halteres', role: 'sec' },
+      { ex: 'tirage_horizontal', role: 'sec' },
+      { ex: 'hip_thrust', role: 'sec' },
+      { ex: 'face_pull', role: 'acc' },
+      { ex: 'mollets_debout', role: 'acc' },
+    ],
+  },
+  AC: {
+    key: 'AC', name: 'Bras, épaules & gainage', focus: 'Séance courte d’accessoires', short: 'Accessoires',
+    muscles: ['Épaules', 'Biceps', 'Triceps', 'Mollets', 'Abdos'],
+    exercises: [
+      { ex: 'elev_laterales', role: 'acc' },
+      { ex: 'face_pull', role: 'acc' },
+      { ex: 'curl_incline', role: 'acc' },
+      { ex: 'ext_triceps_nuque', role: 'acc' },
+      { ex: 'mollets_assis', role: 'acc' },
+      { ex: 'planche', role: 'core' },
+    ],
+  },
+});
+
+export const ROLE_LABEL ={ main: 'Principal', sec: 'Secondaire', acc: 'Accessoire', core: 'Gainage' };
 export const ROLE_REST = {
   main: { text: '2 min 30 à 3 min', sec: 165 },
   sec: { text: '2 min', sec: 120 },

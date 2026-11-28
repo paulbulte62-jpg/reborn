@@ -2,7 +2,7 @@ import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, sparkline } from '../charts.js';
 import { buildCtx, globalStats, weekSummary, bodySnapshot, alerts, dayStatus, weekGoals, recoveryScore, plannedWeightAt, STATUS_LABEL } from '../stats.js';
-import { programProgress, weekOf, WEEKS, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL } from '../program.js';
+import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL } from '../program.js';
 import { fmtNum, fmtDate, fmtSigned, addDays, diffDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard } from './components.js';
 
@@ -18,7 +18,7 @@ export function render(root) {
 
   // ---- en-tête
   root.appendChild(h('div.page-head',
-    h('div', h('h1', 'Ma transformation'), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/18`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
+    h('div', h('h1', 'Ma transformation'), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/${WEEKS_COUNT}`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
     h('div.page-actions', h('a.btn', { href: '#/jour/' + focusDay }, icon('calendar', 18), 'Ma journée'))));
 
   const al = alerts(ctx);
@@ -37,7 +37,7 @@ export function render(root) {
         h('div.stat', h('span.stat-label', 'Jours restants'), h('span.stat-value', fmtNum(prog.remaining))),
         h('div.stat', h('span.stat-label', 'Série en cours'), h('span.stat-value', fmtNum(g.streak), h('span.u', g.streak > 1 ? 'jours' : 'jour')), h('span.stat-delta', `Record : ${g.bestStreak}`)))),
     h('div.mt-16', progressBar(prog.pct, { label: 'Progression du programme' })),
-    h('div.row.between.mt-8.small.muted.hero-dates', h('span', 'Dim. 29 nov. 2026'), h('span', blocTimeline(week)), h('span', 'Dim. 4 avr. 2027')),
+    h('div.row.between.mt-8.small.muted.hero-dates', h('span', `${fmtDate.shortW(START)} ${START.slice(0, 4)}`), h('span', blocTimeline(week)), h('span', `${fmtDate.shortW(END)} ${END.slice(0, 4)}`)),
   ));
 
   // ---- indicateurs clés
@@ -132,7 +132,7 @@ function stat(label, value, unit = '', sub) {
 }
 
 function blocTimeline(week) {
-  if (!week) return 'Bloc 1 · Adaptation';
+  if (!week) return `Bloc 1 · ${BLOCS[1]?.name || ''}`;
   const b = WEEKS[week].bloc;
   return `Semaine ${week} · ${BLOCS[b].name}`;
 }

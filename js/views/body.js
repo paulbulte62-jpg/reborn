@@ -3,7 +3,7 @@ import { h, icon, toast, numberInput, field, confirmDialog, segmented, resizeIma
 import { lineChart, barChart } from '../charts.js';
 import { buildCtx, bodySnapshot, plannedWeightAt, weekSummary, milestones } from '../stats.js';
 import { trend, trendAt } from '../nutrition.js';
-import { START, END, weekOf, weekEnd } from '../program.js';
+import { START, END, WEEKS_COUNT, weekOf, weekEnd, photoDays } from '../program.js';
 import { fmtDate, fmtNum, fmtSigned, todayISO, isISODate, mean, round, diffDays } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -106,7 +106,7 @@ export function render(root) {
 
   // ---- comparaison des semaines
   const weeks = [];
-  for (let n = 1; n <= 18; n++) {
+  for (let n = 1; n <= WEEKS_COUNT; n++) {
     const s = weekSummary(n, ctx);
     if (!s.started) break;
     const waist = entries.filter((e) => e.waist > 0 && s.dates.includes(e.date)).map((e) => e.waist);
@@ -232,7 +232,7 @@ function photosSection(ctx) {
   drawCmp();
 
   return h('div',
-    h('div.section-title', h('h2', 'Photos de progression'), h('span.small.muted', 'Prévues : 29 nov., 27 déc., 24 janv., 21 févr., 21 mars, 4 avril')),
+    h('div.section-title', h('h2', 'Photos de progression'), h('span.small.muted', `Prévues : ${photoDays().map((d) => fmtDate.short(d)).join(', ')}`)),
     h('div.grid.cols-2',
       h('section.card', h('div.card-head', h('h3', icon('camera', 18), 'Ajouter des photos'), h('div', { style: { maxWidth: '170px' } }, dateInp)), slots,
         h('p.small.muted.mt-12', `Même endroit, même lumière, même tenue, même heure (le matin). ${state.mode === 'local' ? 'Les photos restent sur cet appareil (incluses dans la sauvegarde JSON).' : 'Les photos restent sur ton PC, dans le dossier data/photos.'}`)),

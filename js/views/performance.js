@@ -1,9 +1,9 @@
 import { state } from '../store.js';
 import { h, icon, segmented } from '../ui.js';
 import { lineChart, barChart, sparkline } from '../charts.js';
-import { buildCtx, exerciseHistory, progressStatus, allExerciseIds, weekSummary, runPace, workoutVolume } from '../stats.js';
+import { buildCtx, exerciseHistory, progressStatus, allExerciseIds, weekSummary, runPace, workoutVolume, globalStats } from '../stats.js';
 import { EXERCISES, SESSIONS, MUSCLE_GROUPS, exName } from '../exercises.js';
-import { WEEKS, weekOf, weekDates } from '../program.js';
+import { WEEKS, WEEKS_COUNT, weekOf, weekDates } from '../program.js';
 import { predictTime, vdot } from '../running.js';
 import { fmtDate, fmtNum, fmtDuration, fmtPace, round, mean } from '../util.js';
 import { RUN_TYPE_LABEL } from './run.js';
@@ -39,13 +39,13 @@ function renderLifting(root, ctx) {
   const done = [...state.workouts.values()].filter((w) => w.status === 'done');
   // volume hebdo
   const weeks = [];
-  for (let n = 1; n <= 18; n++) { const s = weekSummary(n, ctx); if (!s.started) break; weeks.push(s); }
+  for (let n = 1; n <= WEEKS_COUNT; n++) { const s = weekSummary(n, ctx); if (!s.started) break; weeks.push(s); }
   const vChart = h('div'), sChart = h('div');
   const totalVol = done.reduce((a, w) => a + workoutVolume(w).vol, 0);
   const prTotal = rows.reduce((a, r) => a + r.prs, 0);
   const up = rows.filter((r) => r.status.key === 'up').length, flat = rows.filter((r) => r.status.key === 'flat').length, down = rows.filter((r) => r.status.key === 'down').length;
   root.appendChild(h('div.kpis',
-    kpi('Séances terminées', fmtNum(done.length), '', `sur 90 prévues`),
+    kpi('Séances terminées', fmtNum(done.length), '', `sur ${globalStats(ctx).totalLiftsPlanned} prévues`),
     kpi('Tonnage total', fmtNum(totalVol / 1000, 1), 't', 'Charge × répétitions'),
     kpi('Records personnels', fmtNum(prTotal), '', 'Nouvelles meilleures séries'),
     kpi('Tendance des exercices', `${up}`, 'en progrès', `${flat} stables · ${down} en baisse`)));
@@ -138,7 +138,7 @@ function renderRunning(root, ctx) {
     kpi('VDOT (niveau)', ref ? fmtNum(ref.vdot, 1) : '–', '', ref ? ref.source : 'Saisis un chrono ou fais le test'),
     kpi('Prédictions', ref ? fmtDuration(predictTime(ref.vdot, 5)) : '–', '5 km', ref ? `10 km ${fmtDuration(predictTime(ref.vdot, 10))} · semi ${fmtDuration(predictTime(ref.vdot, 21.0975))}` : 'Calculées depuis ton VDOT')));
   const weeks = [];
-  for (let n = 1; n <= 18; n++) { const s = weekSummary(n, ctx); if (!s.started) break; weeks.push(s); }
+  for (let n = 1; n <= WEEKS_COUNT; n++) { const s = weekSummary(n, ctx); if (!s.started) break; weeks.push(s); }
   const kmChart = h('div'), paceChart = h('div'), effChart = h('div');
   root.appendChild(h('div.grid.cols-2.mt-16',
     h('section.card', h('div.card-head', h('h3', 'Kilomètres par semaine')), kmChart),

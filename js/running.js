@@ -41,7 +41,8 @@ export function predictTime(vd, distKm) {
 // Zones d'entraînement : fractions de VO2max (Daniels) et repères FC / RPE.
 export const ZONES = {
   E: { name: 'Endurance fondamentale', short: 'EF', frac: [0.62, 0.72], hrmax: [0.65, 0.78], hrr: [0.59, 0.72], rpe: '3-4/10', talk: 'Tu peux tenir une conversation complète.', color: 'var(--c-blue)' },
-  M: { name: 'Allure tempo', short: 'Tempo', frac: [0.78, 0.82], hrmax: [0.8, 0.87], hrr: [0.73, 0.82], rpe: '5-6/10', talk: 'Tu peux dire des phrases courtes.', color: 'var(--c-aqua)' },
+  M: { name: 'Allure marathon / tempo', short: 'Tempo', frac: [0.78, 0.82], hrmax: [0.8, 0.87], hrr: [0.73, 0.82], rpe: '5-6/10', talk: 'Tu peux dire des phrases courtes.', color: 'var(--c-aqua)' },
+  HM: { name: 'Allure semi-marathon', short: 'Semi', frac: [0.83, 0.86], hrmax: [0.85, 0.9], hrr: [0.8, 0.86], rpe: '6-7/10', talk: 'Quelques mots seulement, respiration rythmée.', color: 'var(--c-green)' },
   T: { name: 'Seuil', short: 'Seuil', frac: [0.86, 0.89], hrmax: [0.87, 0.92], hrr: [0.83, 0.88], rpe: '7/10', talk: 'Seulement quelques mots. Effort « confortablement difficile ».', color: 'var(--c-yellow)' },
   I: { name: 'VMA / Intervalles', short: 'VMA', frac: [0.96, 1.0], hrmax: [0.93, 1.0], hrr: [0.92, 1.0], rpe: '8-9/10', talk: 'Impossible de parler. Allure tenable environ 10 min au total.', color: 'var(--c-orange)' },
   R: { name: 'Vitesse (lignes droites)', short: 'Vitesse', frac: [1.05, 1.1], hrmax: null, hrr: null, rpe: '8/10 mais relâché', talk: 'Accélérations courtes, foulée fluide et relâchée.', color: 'var(--c-magenta)' },
@@ -53,7 +54,7 @@ export function runningReference(settings, runs) {
   const r = settings?.running || {};
   if (r.refDist > 0 && r.refTime > 0) cands.push({ dist: r.refDist, time: r.refTime, date: r.refDate || '0000-00-00', source: 'Paramètres' });
   for (const run of runs || []) {
-    if (run.type === 'test' && run.distanceKm >= 1.5 && run.durationS > 0) {
+    if ((run.type === 'test' || run.type === 'course') && run.distanceKm >= 1.5 && run.durationS > 0) {
       cands.push({ dist: run.distanceKm, time: run.durationS, date: run.date, source: 'Test du ' + run.date.split('-').reverse().join('/') });
     }
   }
@@ -114,9 +115,11 @@ export function runTotals(spec, vd) {
   if (spec.warmup) add(spec.warmup.min * 60, 'E');
   for (const b of spec.blocks || []) {
     if (b.steady) add(b.steady.min * 60, b.zone);
-    if (b.test) {
-      meters += b.test.km * 1000;
-      if (vd) sec += predictTime(vd, b.test.km); else known = false;
+    const tk = b.test?.km || b.race?.km;
+    if (tk) {
+      meters += tk * 1000;
+      if (b.target) sec += b.target;
+      else if (vd) sec += predictTime(vd, tk); else known = false;
     }
     if (b.reps) {
       const sets = b.sets || 1;

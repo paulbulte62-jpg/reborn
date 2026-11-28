@@ -11,6 +11,7 @@ export const RUN_TYPES = [
   { v: 'qualite', label: 'Fractionné / seuil / VMA' },
   { v: 'sl', label: 'Sortie longue' },
   { v: 'test', label: 'Test chrono' },
+  { v: 'course', label: 'Course (compétition)' },
   { v: 'libre', label: 'Course libre' },
 ];
 export const RUN_TYPE_LABEL = Object.fromEntries(RUN_TYPES.map((t) => [t.v, t.label]));
@@ -41,7 +42,7 @@ export function render(root, params) {
 
 export function specCard(spec, ctx) {
   const vd = ctx.runRef?.vdot;
-  const tot = runTotals(spec, vd);
+  const tot = runTotals(spec, ctx.planVdot);
   const zoneInfo = (z) => {
     if (!z || !ZONES[z]) return '';
     const parts = [ZONES[z].name];
@@ -57,6 +58,12 @@ export function specCard(spec, ctx) {
   for (const b of spec.blocks || []) {
     if (b.steady) steps.push(h('div.run-step' + (b.zone !== 'E' ? '.work' : ''), h('h4', `${b.label || 'Course continue'} · ${b.steady.min} min`), h('p', zoneInfo(b.zone)), h('p.small.muted', ZONES[b.zone].talk)));
     if (b.test) steps.push(h('div.run-step.work', h('h4', `${b.label} · ${b.test.km} km à fond, mais régulier`), h('p', ctx.runRef ? `Ton chrono prédit d’après ta référence : ${fmtDuration(predict(ctx.runRef.vdot, b.test.km))}` : 'Aucune référence : c’est ce test qui va la créer.')));
+    if (b.race) {
+      const pred = ctx.runRef ? predict(ctx.runRef.vdot, b.race.km) : null;
+      const target = b.target || null;
+      steps.push(h('div.run-step.work', h('h4', `${b.label} · ${fmtNum(b.race.km, b.race.km % 1 ? 1 : 0)} km`),
+        h('p', [target ? `Objectif : ${fmtDuration(target)}, soit ${fmtPace(target / b.race.km)} de moyenne.` : null, pred ? `Chrono prédit d’après ta référence : ${fmtDuration(pred)} (${fmtPace(pred / b.race.km)}).` : null].filter(Boolean).join(' ') || 'Pars à une allure que tu te sens capable de tenir jusqu’au bout.')));
+    }
     if (b.reps) {
       const work = b.work.m ? `${b.work.m} m` : b.work.min ? `${b.work.min} min` : `${b.work.sec} s`;
       const rec = b.rec.min ? `${b.rec.min} min` : `${b.rec.sec} s`;
@@ -95,6 +102,7 @@ export function zonesCard(ctx) {
 
 function defaultType(spec) {
   if (!spec) return 'libre';
+  if (spec.isRace) return 'course';
   if (spec.isTest) return 'test';
   return spec.kind === 'EF' ? 'ef' : spec.kind === 'SL' ? 'sl' : 'qualite';
 }

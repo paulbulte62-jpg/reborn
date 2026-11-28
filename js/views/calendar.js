@@ -1,6 +1,6 @@
 import { h, icon } from '../ui.js';
 import { buildCtx, dayStatus, weekSummary, STATUS_LABEL } from '../stats.js';
-import { START, END, weekOf, WEEKS, BLOCS, monthsOfProgram, inProgram, RUN_KIND_LABEL } from '../program.js';
+import { START, END, TOTAL_DAYS, weekOf, WEEKS, BLOCS, monthsOfProgram, inProgram, RUN_KIND_LABEL } from '../program.js';
 import { SESSIONS } from '../exercises.js';
 import { fmtDate, toISO, addDays, weekday, todayISO, fmtNum } from '../util.js';
 
@@ -19,7 +19,7 @@ export function render(root, params) {
   const key = (i) => `${months[i].y}-${String(months[i].m + 1).padStart(2, '0')}`;
 
   root.appendChild(h('div.page-head',
-    h('div', h('h1', 'Calendrier'), h('div.sub', '127 journées, du dimanche 29 novembre 2026 au dimanche 4 avril 2027')),
+    h('div', h('h1', 'Calendrier'), h('div.sub', `${TOTAL_DAYS} journées, du ${fmtDate.longY(START).toLowerCase()} au ${fmtDate.longY(END).toLowerCase()}`)),
     h('div.month-nav',
       h('a.icon-btn' + (idx === 0 ? '.hidden' : ''), { href: '#/calendrier/' + (idx > 0 ? key(idx - 1) : key(0)), 'aria-label': 'Mois précédent' }, icon('chevronL')),
       h('div.month-title', fmtDate.month(`${y}-${String(m + 1).padStart(2, '0')}-01`)),
@@ -61,7 +61,7 @@ export function render(root, params) {
   const rows = [...weeksShown].sort((a, b) => a - b).map((n) => {
     const s = weekSummary(n, ctx);
     return h('a.week-row' + (s.dates.includes(t) ? '.current' : ''), { href: '#/entrainements/' + n },
-      h('div', h('div.wk-n', 'S' + n), h('div.wk-d', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[6])}`)),
+      h('div', h('div.wk-n', 'S' + n), h('div.wk-d', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[s.dates.length - 1])}`)),
       h('div', h('div', WEEKS[n].title), h('div.small.muted', `Muscu ${s.liftsDone}/${s.liftsPlanned} · Course ${s.runsDone}/${s.runsPlanned}${s.km ? ` · ${fmtNum(s.km, 1)} km` : ''}`)),
       h('div', s.regularity !== null ? h('span.num', `${s.regularity} %`) : h('span.small.muted', s.started ? '' : 'À venir')));
   });
@@ -77,7 +77,7 @@ function dayCell(d, month, ctx) {
   const items = [];
   if (p.isStart) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--accent)' } }), h('span.lbl', 'Bilan départ')));
   if (p.lift) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--lift)' } }), h('span.lbl', SESSIONS[p.lift.key].short)));
-  if (p.run) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--run)' } }), h('span.lbl', p.runSpec?.isTest ? 'Test 5 km' : RUN_KIND_LABEL[p.run.kind])));
+  if (p.run) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--run)' } }), h('span.lbl', p.runSpec?.isRace ? 'Course !' : p.runSpec?.isTest ? 'Test 5 km' : RUN_KIND_LABEL[p.run.kind])));
   if (p.rest) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--recov)' } }), h('span.lbl', 'Repos')));
   const cls = ['cal-day'];
   if (d === ctx.today) cls.push('today');

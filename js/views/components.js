@@ -105,7 +105,7 @@ export function sessionCards(iso, ctx) {
   }
   if (plan.run && plan.runSpec) {
     const spec = plan.runSpec;
-    const tot = runTotals(spec, ctx.runRef?.vdot);
+    const tot = runTotals(spec, ctx.planVdot);
     const logged = ctx.runs.get(iso) || [];
     const main = (spec.blocks || []).find((b) => b.zone && b.zone !== 'E' && b.zone !== 'R') || spec.blocks[0];
     out.push(h('section.card.session-card.run',
@@ -114,7 +114,7 @@ export function sessionCards(iso, ctx) {
         h('span.tag.run', logged.length ? 'Enregistrée' : 'À faire')),
       h('p.small.text2', spec.objective),
       h('p.small.muted', [
-        tot.sec ? `Durée ≈ ${Math.round(tot.sec / 60)} min${spec.isTest ? ' + test' : ''}` : null,
+        tot.sec ? `Durée ≈ ${Math.round(tot.sec / 60)} min` : null,
         tot.km ? `≈ ${fmtNum(tot.km, 1)} km` : null,
         main?.zone ? `Zone ${ZONES[main.zone]?.name}` : null,
       ].filter(Boolean).join(' · ')),

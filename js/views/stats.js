@@ -2,7 +2,7 @@ import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, barChart } from '../charts.js';
 import { buildCtx, globalStats, weekSummary, weeklyReview, badges, milestones, STATUS_LABEL, programDates, dayStatus } from '../stats.js';
-import { WEEKS, BLOCS, START, END, weekDates, weekOf } from '../program.js';
+import { WEEKS, WEEKS_COUNT, WEEK1, BLOCS, START, END, weekDates, weekOf, weekEnd, inProgram } from '../program.js';
 import { fmtDate, fmtNum, fmtSigned, weekday, addDays } from '../util.js';
 
 export function render(root) {
@@ -19,7 +19,7 @@ export function render(root) {
 
   // régularité hebdo
   const weeks = [];
-  for (let n = 1; n <= 18; n++) weeks.push(weekSummary(n, ctx));
+  for (let n = 1; n <= WEEKS_COUNT; n++) weeks.push(weekSummary(n, ctx));
   const started = weeks.filter((w) => w.started);
   const regChart = h('div');
   root.appendChild(h('div.grid.cols-2.mt-16',
@@ -35,8 +35,8 @@ export function render(root) {
   // bilans hebdo
   const reviewWeeks = started.filter((w) => w.countedDays > 0).map((w) => w.n).reverse();
   root.appendChild(h('div.section-title', h('h2', 'Bilans hebdomadaires'), h('span.small.muted', 'Générés automatiquement à partir de tes données, chaque dimanche')));
-  if (!reviewWeeks.length) root.appendChild(h('section.card', h('p.muted', 'Ton premier bilan apparaîtra dès la fin de ta première journée de la semaine 1 (dimanche 6 décembre pour le bilan complet).')));
-  for (const n of reviewWeeks.slice(0, 18)) root.appendChild(reviewCard(n, ctx, n === reviewWeeks[0]));
+  if (!reviewWeeks.length) root.appendChild(h('section.card', h('p.muted', `Ton premier bilan apparaîtra dès la fin de ta première journée de la semaine 1 (bilan complet le ${fmtDate.long(weekEnd(1)).toLowerCase()}).`)));
+  for (const n of reviewWeeks.slice(0, WEEKS_COUNT)) root.appendChild(reviewCard(n, ctx, n === reviewWeeks[0]));
 
   // tableau hebdo
   root.appendChild(h('div.section-title', h('h2', 'Tableau des semaines')));
@@ -90,11 +90,15 @@ function legend() {
 
 function heatmap(ctx) {
   const rows = [];
-  // S0 (jour 0) + 18 semaines, lundi -> dimanche
-  rows.push(h('div.row', { style: { gap: '8px' } }, h('span.small.muted', { style: { width: '28px' } }, 'S0'),
-    h('div.heat', Array.from({ length: 6 }, () => h('span', { style: { width: '18px' } })), cell(START, ctx))));
-  for (let n = 1; n <= 18; n++) {
-    rows.push(h('div.row', { style: { gap: '8px' } }, h('span.small.muted', { style: { width: '28px' } }, 'S' + n), h('div.heat', weekDates(n).map((d) => cell(d, ctx)))));
+  // une ligne par semaine (lundi -> dimanche), semaine 0 = jours de préparation
+  for (let n = WEEK1 > START ? 0 : 1; n <= WEEKS_COUNT; n++) {
+    const monday = addDays(WEEK1, (n - 1) * 7);
+    const cells = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(monday, i);
+      cells.push(inProgram(d) ? cell(d, ctx) : h('span', { style: { width: '18px' } }));
+    }
+    rows.push(h('div.row', { style: { gap: '8px' } }, h('span.small.muted', { style: { width: '28px' } }, 'S' + n), h('div.heat', cells)));
   }
   return h('div.stack', { style: { gap: '4px' } }, h('div.row', { style: { gap: '8px' } }, h('span', { style: { width: '28px' } }), h('div.heat.small.muted', ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => h('span', { style: { textAlign: 'center', fontSize: '10.5px' } }, x)))), rows);
 }
@@ -108,7 +112,7 @@ function cell(d, ctx) {
 function reviewCard(n, ctx, open) {
   const { s, msgs } = weeklyReview(n, ctx);
   const det = h('details.card.mt-12' + (open ? '' : ''), { open: open || undefined },
-    h('summary', h('div.row.between.wrap', h('div', h('b', `Semaine ${n} · ${WEEKS[n].title}`), h('div.small.muted', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[6])}${s.finished ? '' : ' · en cours'}`)),
+    h('summary', h('div.row.between.wrap', h('div', h('b', `Semaine ${n} · ${WEEKS[n].title}`), h('div.small.muted', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[s.dates.length - 1])}${s.finished ? '' : ' · en cours'}`)),
       h('div.row', s.regularity !== null ? h('span.num', `${s.regularity} %`) : null, h('span.small.muted', `${s.liftsDone + s.runsDone}/${s.liftsPlanned + s.runsPlanned} séances`)))),
     h('div.grid.cols-4.mt-12',
       mini('Régularité', s.regularity !== null ? `${s.regularity} %` : '–'),

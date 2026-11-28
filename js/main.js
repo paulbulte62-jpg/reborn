@@ -2,9 +2,10 @@
 import { state, load, onChange, checkRemote, patchDay, put, pendingCount, updateSettings, importAll } from './store.js';
 import { h, icon, clear, modal, toast, numberInput, scale, field } from './ui.js';
 import { todayISO, fmtDate, fmtNum } from './util.js';
-import { inProgram, START } from './program.js';
+import { inProgram, START, END, configureProgram } from './program.js';
 import { setRenderer, requestRender } from './bus.js';
 import { IS_LOCAL } from './config.js';
+import { programForm } from './views/programsetup.js';
 
 import * as Dashboard from './views/dashboard.js';
 import * as Calendar from './views/calendar.js';
@@ -61,7 +62,33 @@ function parseRoute() {
 
 function needsOnboarding() {
   const p = state.settings.profile;
-  return !(p.startWeight > 0 && p.heightCm > 0);
+  return !(p.startWeight > 0 && p.heightCm > 0) || state.settings.meta?.onboarding === 'program';
+}
+
+// Étape 2 du premier lancement : choix des sports, du nombre de séances et de l'objectif.
+function renderProgramStep() {
+  clear(main);
+  ['sidebar', 'tabbar', 'topbar'].forEach((id) => clear(document.getElementById(id)));
+  const form = programForm(state.settings, { fresh: true });
+  main.appendChild(h('div.view', h('div.card', { style: { maxWidth: '900px', margin: '4vh auto' } },
+    h('div.brand-mark', { style: { marginBottom: '14px' } }, 'R'),
+    h('h2', 'Ton programme'),
+    h('p.muted', 'Choisis tes sports, le nombre de séances par semaine, ton niveau et ton objectif : le programme complet est construit pour toi (progression, semaines allégées, tests, affûtage avant une course).'),
+    h('div.mt-16', form.el),
+    h('button.btn.primary.block.mt-16', { type: 'button', onclick: () => {
+      const v = form.getValue();
+      if (!v) { toast('Corrige d’abord les points signalés', 'err'); return; }
+      updateSettings((s) => {
+        s.program = v.program;
+        s.overrides = {};
+        if (v.ref) { s.running.refDist = v.ref.dist; s.running.refTime = v.ref.time; s.running.refDate = todayISO(); }
+        s.meta = { ...(s.meta || {}) };
+        delete s.meta.onboarding;
+      });
+      toast('Programme créé, bon courage !');
+      location.hash = '#/';
+      render();
+    } }, 'Créer mon programme'))));
 }
 
 // Premier lancement : point de départ (aucune donnée personnelle n'est écrite dans le code).
@@ -97,8 +124,9 @@ function renderOnboarding() {
       if (!(v.heightCm > 100 && v.heightCm < 250) || !(v.startWeight > 30 && v.startWeight < 300)) { toast('Indique ta taille (cm) et ton poids (kg)', 'err'); return; }
       updateSettings((s) => {
         s.profile = { ...s.profile, heightCm: v.heightCm, startWeight: v.startWeight, refWeight: v.startWeight, startBf: v.startBf || null, refBf: v.startBf || null, age: v.age, sex: sex.value || null };
+        s.meta = { ...(s.meta || {}), onboarding: 'program' };
       });
-      toast('Profil enregistré, bon programme !');
+      toast('Profil enregistré');
       render();
     } }, 'Commencer'),
     h('div.divider'),
@@ -108,7 +136,12 @@ function renderOnboarding() {
 
 export function render({ keepScroll = false } = {}) {
   if (!state.ready) return;
-  if (needsOnboarding()) { renderOnboarding(); return; }
+  if (needsOnboarding()) {
+    const p = state.settings.profile;
+    if (p.startWeight > 0 && p.heightCm > 0) renderProgramStep(); else renderOnboarding();
+    return;
+  }
+  configureProgram(state.settings);
   const route = parseRoute();
   const y = window.scrollY;
   const same = current && current.re === route.re && JSON.stringify(current.params) === JSON.stringify(route.params);
@@ -135,7 +168,7 @@ function renderNav(active) {
   const sb = document.getElementById('sidebar');
   clear(sb);
   sb.append(
-    h('a.brand', { href: '#/' }, h('div.brand-mark', 'R'), h('div', h('div.brand-name', 'REBORN'), h('div.brand-sub', '29 nov. → 4 avr.'))),
+    h('a.brand', { href: '#/' }, h('div.brand-mark', 'R'), h('div', h('div.brand-name', 'REBORN'), h('div.brand-sub', `${fmtDate.short(START)} → ${fmtDate.short(END)}`))),
     h('nav.nav', NAV.map((n) => h('a' + (n.key === active ? '.active' : ''), { href: n.href, title: n.label }, icon(n.icon, 20), h('span', n.label)))),
     h('div.sidebar-foot',
       h('button.btn.primary.quick-btn', { type: 'button', onclick: openQuickAdd, title: 'Saisie rapide' }, icon('plus', 18), h('span', 'Saisie rapide')),
