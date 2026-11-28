@@ -5,7 +5,6 @@ import { computeTargets, ACTIVITY_LEVELS, adaptiveTdee } from '../nutrition.js';
 import { ZONES, zonePaceText, zoneHrText, predictTime } from '../running.js';
 import { EXERCISES } from '../exercises.js';
 import { allExerciseIds } from '../stats.js';
-import { getApiKey, setApiKey, checkApiKey } from '../ai.js';
 import { fmtNum, fmtDuration, parseDuration, isISODate, round, fmtDate } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -82,32 +81,8 @@ export function render(root) {
     }))));
 
   // ---------------------------------------------------------------- montre & données
-  root.appendChild(aiCard());
   root.appendChild(h('div.grid.cols-2.mt-16', watchCard(), accessCard()));
   root.appendChild(dataCard());
-}
-
-function aiCard() {
-  const has = !!getApiKey();
-  const inp = h('input', { type: 'password', placeholder: has ? 'Clé enregistrée sur cet appareil (••••)' : 'sk-ant-…', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
-  const status = h('p.small.text2');
-  return h('section.card.mt-16',
-    h('div.card-head', h('h3', icon('camera', 18), 'Analyse photo des repas (IA)'), h('span.chip' + (has ? '.on' : ''), has ? 'Activée' : 'Non configurée')),
-    h('p.small.text2', 'Dans Nutrition → Ajouter → Photo du repas, l’IA Claude (Anthropic) identifie les aliments de ta photo, estime les quantités et les calories ; tu valides avant l’ajout. Il faut ta propre clé API Anthropic : crée un compte sur console.anthropic.com, ajoute un crédit (à partir de 5 $), puis crée une clé dans « API Keys ». Coût indicatif : environ 5 centimes par photo.'),
-    h('p.small.muted', 'La clé reste uniquement sur cet appareil : elle n’est ni dans tes données, ni dans les sauvegardes, ni sur GitHub. La photo est envoyée à Anthropic seulement au moment de l’analyse.'),
-    h('div.row.wrap.mt-12', h('div.grow', { style: { minWidth: '220px' } }, inp),
-      h('button.btn.primary', { type: 'button', onclick: async () => {
-        const k = inp.value.trim();
-        if (!/^sk-ant-/.test(k)) { status.textContent = 'Une clé API Anthropic commence par « sk-ant- ».'; return; }
-        status.textContent = 'Vérification de la clé…';
-        const r = await checkApiKey(k);
-        if (!r.ok) { status.textContent = r.error; return; }
-        setApiKey(k);
-        toast('Clé enregistrée sur cet appareil');
-        requestRender();
-      } }, 'Vérifier et enregistrer'),
-      has ? h('button.btn.ghost', { type: 'button', onclick: () => { setApiKey(''); toast('Clé supprimée de cet appareil'); requestRender(); } }, icon('trash', 16), 'Supprimer la clé') : null),
-    status);
 }
 
 function nutritionCard(ctx, t) {

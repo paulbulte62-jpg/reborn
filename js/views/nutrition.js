@@ -110,7 +110,7 @@ function foodLogCard(date, items, ctx) {
     return h('div.mt-12',
       h('div.row.between', h('h4', m.label), h('div.row', h('span.small.muted', list.length ? `${fmtNum(tk)} kcal` : ''), h('button.btn.sm.ghost', { type: 'button', onclick: () => openAddFood(date, m.key) }, icon('plus', 15), 'Ajouter'))),
       list.length ? h('div', list.map((it) => h('div.food-row',
-        h('div', h('div', it.name, it.qty ? h('span.muted', ` · ${fmtNum(it.qty)} g`) : null), h('div.food-macros', `P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)} · F ${fmtNum(it.fiber, 1)}${String(it.source || '').startsWith('photo') ? ' · estimation IA' : ''}`)),
+        h('div', h('div', it.name, it.qty ? h('span.muted', ` · ${fmtNum(it.qty)} g`) : null), h('div.food-macros', `P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)} · F ${fmtNum(it.fiber, 1)}`)),
         h('span.num', `${fmtNum(it.kcal)} kcal`),
         h('button.icon-btn', { type: 'button', 'aria-label': 'Supprimer', onclick: () => { remove('foodlog', it.id); toast('Aliment retiré'); requestRender(); } }, icon('trash', 16))))) : null);
   });

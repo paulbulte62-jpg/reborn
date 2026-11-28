@@ -1,11 +1,10 @@
 // Fenêtre « Ajouter un aliment » : recherche (bibliothèque, table Ciqual,
-// Open Food Facts), code-barres, photo du repas analysée par l'IA, saisie libre.
+// Open Food Facts), code-barres, saisie libre.
 import { state, put } from '../store.js';
-import { h, icon, toast, modal, numberInput, field, textInput, segmented, resizeImage } from '../ui.js';
+import { h, icon, toast, modal, numberInput, field, textInput, segmented } from '../ui.js';
 import { MEALS, itemFromFood } from '../nutrition.js';
 import { searchOff, productByBarcode, MEASURES, loadCiqual, localSearch } from '../foods.js';
 import { decodeBarcodeFile } from '../barcode.js';
-import { analyzeMealPhoto, getApiKey } from '../ai.js';
 import { fmtNum, uid, round } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -51,7 +50,6 @@ function packageGrams(label) {
 export function openAddFood(date, meal) {
   let tab = lastTab;
   let selected = null; // aliment choisi (valeurs pour 100 g)
-  let aiResult = null;
   const mealSel = h('select', MEALS.map((m) => h('option', { value: m.key, selected: m.key === meal }, m.label)));
 
   // ---------------------------------------------------------------- quantité
@@ -182,87 +180,6 @@ export function openAddFood(date, meal) {
     h('div.row.mt-12', digits, h('button.btn', { type: 'button', onclick: () => { if (digits.value.replace(/\D/g, '').length >= 8) lookup(digits.value); else scanStatus.textContent = 'Saisis les 8 ou 13 chiffres du code.'; } }, 'Chercher')),
     scanStatus);
 
-  // ---------------------------------------------------------------- photo IA
-  const photoBox = h('div');
-  const renderPhoto = () => {
-    photoBox.innerHTML = '';
-    if (!getApiKey()) {
-      photoBox.append(h('div.explain',
-        h('p', h('b', 'Analyse photo par IA. '), 'Prends ton assiette en photo : l’IA (Claude, d’Anthropic) identifie les aliments, estime les quantités et les calories, puis tu ajustes avant d’ajouter.'),
-        h('p', 'Il faut une clé API Anthropic (compte sur console.anthropic.com, crédit prépayé, environ 5 centimes par photo). Colle-la dans Paramètres → Analyse photo des repas.'),
-        h('a.btn.sm', { href: '#/parametres', onclick: () => document.querySelector('.modal-head .icon-btn')?.click() }, 'Ouvrir les paramètres')));
-      return;
-    }
-    const img = h('img.meal-preview.hidden', { alt: 'Photo du repas' });
-    const note = h('input', { type: 'text', placeholder: 'Précisions (facultatif) : ex. cuit à l’huile d’olive, 2 c. à soupe', autocomplete: 'off' });
-    const status = h('p.small.text2');
-    const list = h('div');
-    let photo = null;
-    const pick = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden' });
-    pick.addEventListener('change', async () => {
-      const file = pick.files?.[0];
-      pick.value = '';
-      if (!file) return;
-      try {
-        photo = await resizeImage(file, 1280, 0.82);
-        img.src = photo.dataUrl;
-        img.classList.remove('hidden');
-        aiResult = null;
-        list.innerHTML = '';
-        status.textContent = 'Photo prête : ajoute une précision si besoin, puis lance l’analyse.';
-      } catch (e) { status.textContent = e.message; }
-    });
-    const analyze = async () => {
-      if (!photo) { status.textContent = 'Prends d’abord une photo.'; return; }
-      status.textContent = 'Analyse en cours… (10 à 40 secondes)';
-      list.innerHTML = '';
-      try {
-        aiResult = await analyzeMealPhoto({ dataUrl: photo.dataUrl, note: note.value.trim() });
-        aiResult.items.forEach((it) => { it.include = true; it.base = { ...it }; });
-        status.textContent = '';
-        renderAi();
-      } catch (e) { status.textContent = e.message; aiResult = null; }
-    };
-    const renderAi = () => {
-      list.innerHTML = '';
-      if (!aiResult) return;
-      if (!aiResult.items.length) { list.append(h('p.small.muted', 'Aucun aliment reconnu sur cette photo.')); return; }
-      const totalEl = h('div.qty-preview');
-      const refresh = () => {
-        const sel = aiResult.items.filter((x) => x.include);
-        const t = sel.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.protein, c: a.c + x.carbs, f: a.f + x.fat }), { kcal: 0, p: 0, c: 0, f: 0 });
-        totalEl.innerHTML = '';
-        totalEl.append(h('b', `Total : ${fmtNum(t.kcal)} kcal`), h('span.small.text2', ` · P ${fmtNum(t.p, 0)} g · G ${fmtNum(t.c, 0)} g · L ${fmtNum(t.f, 0)} g`));
-      };
-      list.append(
-        aiResult.description ? h('p.small.text2.mt-8', aiResult.description) : null,
-        h('div.ai-items', aiResult.items.map((it) => {
-          const cb = h('input', { type: 'checkbox', checked: true });
-          const kcalEl = h('span.num');
-          const g = numberInput({ value: it.grams, inputmode: 'numeric', unit: 'g', onChange: (v) => {
-            if (!(v > 0)) return;
-            const k = v / it.base.grams;
-            Object.assign(it, { grams: Math.round(v), kcal: Math.round(it.base.kcal * k), protein: round(it.base.protein * k, 1), carbs: round(it.base.carbs * k, 1), fat: round(it.base.fat * k, 1), fiber: round(it.base.fiber * k, 1) });
-            kcalEl.textContent = `${fmtNum(it.kcal)} kcal`;
-            refresh();
-          } });
-          kcalEl.textContent = `${fmtNum(it.kcal)} kcal`;
-          cb.addEventListener('change', () => { it.include = cb.checked; refresh(); });
-          return h('div.ai-item', h('label.row', cb, h('div.grow', h('div', it.name), h('div.small.muted', `Confiance ${it.confidence} · P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)}`))), h('div.ai-g', g), kcalEl);
-        })),
-        totalEl,
-        aiResult.notes ? h('p.small.muted.mt-8', `À vérifier : ${aiResult.notes}`) : null,
-        h('p.small.muted', 'Estimation visuelle : ajuste les grammes si tu connais les quantités. C’est surtout utile hors de chez toi.'));
-      refresh();
-    };
-    photoBox.append(
-      h('div.row.wrap', h('button.btn.primary', { type: 'button', onclick: () => pick.click() }, icon('camera', 18), 'Prendre / choisir une photo'), pick,
-        h('button.btn', { type: 'button', onclick: analyze }, icon('bolt', 18), 'Analyser')),
-      img, h('div.mt-8', note), status, list,
-      h('p.small.muted.mt-8', 'La photo est envoyée à Anthropic uniquement pour cette analyse, avec ta clé API.'));
-  };
-  renderPhoto();
-
   // ---------------------------------------------------------------- saisie libre
   const free = { name: '', kcal: null, protein: null, carbs: null, fat: null, fiber: null, qty: null };
   const freeBox = h('div',
@@ -277,17 +194,17 @@ export function openAddFood(date, meal) {
     h('p.small.muted.mt-8', 'Valeurs pour la quantité consommée. Pour un repas extérieur, une estimation honnête vaut mieux qu’aucune saisie.'));
 
   // ---------------------------------------------------------------- onglets
-  const panes = { search: searchBox, barcode: barcodeBox, photo: photoBox, free: freeBox };
+  const panes = { search: searchBox, barcode: barcodeBox, free: freeBox };
   const paneWrap = h('div');
   const showTab = (t) => {
     tab = t;
-    lastTab = t === 'photo' ? 'search' : t;
+    lastTab = t;
     paneWrap.innerHTML = '';
     paneWrap.append(panes[t]);
     if (t === 'search' || t === 'barcode') paneWrap.append(qtyBox);
   };
   const body = h('div.stack',
-    segmented([{ label: 'Rechercher', value: 'search' }, { label: 'Code-barres', value: 'barcode' }, { label: 'Photo IA', value: 'photo' }, { label: 'Libre', value: 'free' }], tab, (v) => { selected = null; renderQty(); showTab(v); }),
+    segmented([{ label: 'Rechercher', value: 'search' }, { label: 'Code-barres', value: 'barcode' }, { label: 'Saisie libre', value: 'free' }], tab, (v) => { selected = null; renderQty(); showTab(v); }),
     field('Repas', mealSel),
     paneWrap);
   showTab(tab);
@@ -297,12 +214,7 @@ export function openAddFood(date, meal) {
     actions: [{ label: 'Annuler' }, { label: 'Ajouter', primary: true, onClick: () => {
       document.activeElement?.blur?.();
       const base = { date, meal: mealSel.value, createdAt: new Date().toISOString() };
-      if (tab === 'photo') {
-        const sel = aiResult?.items.filter((x) => x.include) || [];
-        if (!sel.length) { toast('Analyse une photo et coche au moins un aliment', 'err'); return false; }
-        for (const it of sel) put('foodlog', `${date}_${uid()}`, { ...base, name: it.name, qty: it.grams, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat, fiber: it.fiber, source: 'photo IA (estimation)' });
-        toast(`${sel.length} aliment(s) ajouté(s)`);
-      } else if (tab === 'free') {
+      if (tab === 'free') {
         if (!free.name || free.kcal === null || !(free.kcal >= 0)) { toast('Nom et calories requis', 'err'); return false; }
         put('foodlog', `${date}_${uid()}`, { ...base, name: free.name, qty: free.qty || null, kcal: Math.round(free.kcal), protein: free.protein || 0, carbs: free.carbs || 0, fat: free.fat || 0, fiber: free.fiber || 0, source: 'saisie libre' });
         toast('Aliment ajouté');
