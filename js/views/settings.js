@@ -1,11 +1,11 @@
 import { state, updateSettings, serverInfo, importAll, resetAll, ingest, backupNow, exportJson, exportZip, listSnapshots, restoreSnapshot } from '../store.js';
 import { h, icon, toast, numberInput, field, confirmDialog, modal } from '../ui.js';
 import { buildCtx, bodySnapshot } from '../stats.js';
-import { computeTargets, ACTIVITY_LEVELS, adaptiveTdee } from '../nutrition.js';
+import { computeTargets, ACTIVITY_LEVELS, adaptiveTdee, LOSS_PACES } from '../nutrition.js';
 import { ZONES, zonePaceText, zoneHrText, predictTime, BIKE_ZONES, SWIM_ZONES, fmtPace100 } from '../running.js';
 import { EXERCISES } from '../exercises.js';
 import { allExerciseIds } from '../stats.js';
-import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT, goalLabel } from '../program.js';
+import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT, goalLabel, BODY_GOALS } from '../program.js';
 import { programForm, applyFormRefs } from './programsetup.js';
 import { fmtNum, fmtDuration, parseDuration, isISODate, round, fmtDate } from '../util.js';
 import { requestRender } from '../bus.js';
@@ -63,11 +63,12 @@ export function render(root) {
       h('div.card-head', h('h3', icon('star', 18), 'Objectifs & statut des journées')),
       h('div.fields',
         field('Objectif de pas', numberInput({ value: s.steps.goal, inputmode: 'numeric', onChange: (v) => v && set((x) => { x.steps.goal = Math.round(v); }) })),
-        field('Perte visée / semaine', numberInput({ value: s.goals.weeklyLossKg, unit: 'kg', placeholder: String(t.weeklyLoss).replace('.', ','), onChange: (v) => set((x) => { x.goals.weeklyLossKg = v || null; }) }), 'Vide = déduite du déficit'),
+        PROGRAM?.body === 'maintien' ? null : field(PROGRAM?.body === 'prise' ? 'Prise visée / semaine' : 'Perte visée / semaine', numberInput({ value: s.goals.weeklyLossKg, unit: 'kg', placeholder: String(Math.abs(t.weeklyLoss)).replace('.', ','), onChange: (v) => set((x) => { x.goals.weeklyLossKg = v ? Math.abs(v) : null; }) }), 'Vide = déduite des calories'),
+        PROGRAM?.body === 'maintien' ? null : field('Poids visé', numberInput({ value: s.goals.targetWeight, unit: 'kg', placeholder: 'facultatif', onChange: (v) => set((x) => { x.goals.targetWeight = v && v >= 35 && v <= 250 ? v : null; }) }), 'La trajectoire s’arrête à ce poids'),
         field('Journée réussie dès', numberInput({ value: s.status.success, unit: '%', inputmode: 'numeric', onChange: (v) => v && set((x) => { x.status.success = Math.min(100, Math.round(v)); }) })),
         field('Journée partielle dès', numberInput({ value: s.status.partial, unit: '%', inputmode: 'numeric', onChange: (v) => v !== null && set((x) => { x.status.partial = Math.min(x.status.success, Math.round(v)); }) })),
         field('Tolérance calories', numberInput({ value: s.nutrition.kcalTolerance, unit: '%', inputmode: 'numeric', onChange: (v) => v && set((x) => { x.nutrition.kcalTolerance = Math.round(v); }) }), 'Pour « objectifs respectés »')),
-      h('p.small.muted.mt-8', `Avec ${fmtNum(s.nutrition.deficit)} kcal de déficit par jour, la perte attendue est d’environ ${fmtNum(t.weeklyLoss, 2)} kg par semaine (${fmtNum(t.weeklyLossPct, 2)} % du poids), soit ${fmtNum(t.weeklyLoss * WEEKS_COUNT, 1)} kg sur ${WEEKS_COUNT} semaines. Au-delà de 1 % par semaine, le risque de perdre du muscle augmente.`)),
+      h('p.small.muted.mt-8', s.nutrition.deficit > 0 ? `Avec ${fmtNum(s.nutrition.deficit)} kcal de déficit par jour, la perte attendue est d’environ ${fmtNum(t.weeklyLoss, 2)} kg par semaine (${fmtNum(t.weeklyLossPct, 2)} % du poids), soit ${fmtNum(t.weeklyLoss * WEEKS_COUNT, 1)} kg sur ${WEEKS_COUNT} semaines. Au-delà de 1 % par semaine, le risque de perdre du muscle augmente.` : s.nutrition.deficit < 0 ? `Avec ${fmtNum(-s.nutrition.deficit)} kcal de surplus par jour, la prise attendue est d’environ ${fmtNum(-t.weeklyLoss, 2)} kg par semaine, soit ${fmtNum(-t.weeklyLoss * WEEKS_COUNT, 1)} kg sur ${WEEKS_COUNT} semaines. Au-delà de 0,5 % du poids par semaine, l’excédent est surtout stocké en gras.` : 'Calories à l’équilibre : ton poids devrait rester stable. L’application te prévient s’il dérive de plus de 1,5 kg.')),
   ));
 
   // ---------------------------------------------------------------- course
@@ -99,15 +100,13 @@ function programCard(ctx) {
       title: 'Mon programme', body: form.el, wide: true,
       actions: [{ label: 'Annuler' }, { label: 'Appliquer ce programme', primary: true, onClick: async () => {
         const v = form.getValue();
+        if (v?.error) { toast(v.error, 'err', 3500); return false; }
         if (!v) { toast('Corrige d’abord les points signalés en rouge', 'err'); return false; }
         const started = ctx.today >= START && [...state.workouts.values()].length + [...state.runs.values()].length > 0;
         if (started && !(await confirmDialog({ title: 'Recalculer le programme', text: 'Le calendrier, les séances prévues et les statistiques seront recalculés avec cette configuration. Tes séances, courses et mesures déjà enregistrées sont conservées. Les séances déplacées à la main sont réinitialisées.', confirmLabel: 'Recalculer' }))) return false;
-        updateSettings((s) => {
-          s.program = v.program;
-          s.overrides = {};
-          applyFormRefs(s, v, ctx.today);
-        });
-        toast('Programme mis à jour');
+        const prevBody = p.body, prevPace = ctx.settings.goals?.pace;
+        updateSettings((s) => { applyFormRefs(s, v, ctx.today); });
+        toast(v.program.body !== prevBody || (v.program.body === 'perte' && v.goals?.pace !== prevPace) ? 'Programme mis à jour, calories recalculées pour ton objectif' : 'Programme mis à jour');
         requestRender();
       } }],
     });
@@ -116,12 +115,13 @@ function programCard(ctx) {
     h('div.card-head', h('h3', icon('calendar', 18), 'Mon programme'), h('button.btn.primary.sm', { type: 'button', onclick: open }, icon('edit', 16), 'Modifier')),
     h('div.kv',
       h('dt', 'Période'), h('dd', `${fmtDate.medium(START)} → ${fmtDate.medium(END)} (${WEEKS_COUNT} semaines)`),
-      h('dt', 'Objectif'), h('dd', goal),
-      h('dt', 'Musculation'), h('dd', p.lifts ? `${p.lifts} séance(s) par semaine · niveau ${LEVELS[p.liftLevel].label.toLowerCase()}` : 'Aucune'),
+      h('dt', 'Objectif physique'), h('dd', BODY_GOALS[p.body].short + (p.body === 'perte' ? ` · rythme ${LOSS_PACES[ctx.settings.goals.pace || 'modere'].label.toLowerCase()}` : '') + (ctx.settings.goals.targetWeight ? ` · poids visé ${fmtNum(ctx.settings.goals.targetWeight, 1)} kg` : '')),
+      h('dt', 'Objectif sportif'), h('dd', goal),
+      h('dt', 'Musculation'), h('dd', p.lifts ? `${p.liftMode === 'renfo' ? 'Renforcement ciblé' : 'Programme complet'} · ${p.lifts} séance(s) par semaine${p.liftMode === 'renfo' ? '' : ` · niveau ${LEVELS[p.liftLevel].label.toLowerCase()}`}` : 'Aucune'),
       h('dt', 'Course à pied'), h('dd', p.runs ? `${p.runs} séance(s) par semaine · niveau ${LEVELS[p.runLevel].label.toLowerCase()}` : 'Aucune'),
       h('dt', 'Vélo'), h('dd', p.bikes ? `${p.bikes} séance(s) par semaine · niveau ${LEVELS[p.bikeLevel].label.toLowerCase()}` : 'Aucun'),
       h('dt', 'Natation'), h('dd', p.swims ? `${p.swims} séance(s) par semaine · niveau ${LEVELS[p.swimLevel].label.toLowerCase()}` : 'Aucune')),
-    h('p.small.muted.mt-8', 'Change de sports (musculation, course, trail, vélo, natation), de nombre de séances, de niveau ou d’objectif (5 km au marathon, trail, cyclosportive, natation, triathlon) : tout le programme est recalculé.'));
+    h('p.small.muted.mt-8', 'Change d’objectif physique (perte, maintien, prise de masse), d’objectif sportif (5 km au marathon, trail, cyclosportive, natation, triathlon), de sports, de nombre de séances ou de type de musculation : tout le programme est recalculé.'));
 }
 
 function nutritionCard(ctx, t) {
@@ -138,14 +138,14 @@ function nutritionCard(ctx, t) {
     h('div.card-head', h('h3', icon('apple', 18), 'Nutrition : hypothèses et objectifs')),
     h('div.grid.cols-2',
       h('div.stat', h('span.stat-label', 'Objectif calorique'), h('span.stat-value', fmtNum(t.kcal), h('span.u', 'kcal'))),
-      h('div.stat', h('span.stat-label', 'Déficit'), h('span.stat-value', fmtNum(n.deficit), h('span.u', `kcal (${t.deficitPct} %)`)))),
+      h('div.stat', h('span.stat-label', n.deficit >= 0 ? 'Déficit' : 'Surplus'), h('span.stat-value', fmtNum(Math.abs(n.deficit)), h('span.u', `kcal (${Math.abs(t.deficitPct)} %)`)))),
     h('div.small.text2.mt-8', `Protéines ${t.protein} g · Glucides ${t.carbs} g · Lipides ${t.fat} g · Fibres ${t.fiber} g · Eau ${fmtNum(t.waterMl / 1000, 1)} L`),
     h('details.mt-12', h('summary.small.muted', 'Voir le détail du calcul'), h('ul.cues.mt-8', t.lines.map((l) => h('li', l)))),
     h('div.divider'),
     h('div.fields',
       field('Formule du métabolisme', formula),
       field('Niveau d’activité', act),
-      field('Déficit', numberInput({ value: n.deficit, unit: 'kcal', inputmode: 'numeric', onChange: (v) => v !== null && set((x) => { x.nutrition.deficit = Math.max(0, Math.min(1000, Math.round(v))); }) }), 'Recommandé : 300 à 600'),
+      field('Écart calorique', numberInput({ value: n.deficit, unit: 'kcal', inputmode: 'numeric', onChange: (v) => v !== null && set((x) => { x.nutrition.deficit = Math.max(-600, Math.min(1000, Math.round(v))); }) }), PROGRAM?.body === 'prise' ? 'Négatif = surplus. Conseillé : −150 à −350' : PROGRAM?.body === 'maintien' ? '0 = maintien' : 'Déficit conseillé : 300 à 600 (négatif = surplus)'),
       field('Protéines', numberInput({ value: n.proteinPerKg, unit: 'g/kg', onChange: (v) => v && set((x) => { x.nutrition.proteinPerKg = v; }) }), '1,6 à 2,2 en déficit'),
       field('Lipides', numberInput({ value: n.fatPerKg, unit: 'g/kg', onChange: (v) => v && set((x) => { x.nutrition.fatPerKg = v; }) }), 'Minimum 0,6'),
       field('Fibres', numberInput({ value: n.fiberPer1000, unit: 'g/1000', onChange: (v) => v && set((x) => { x.nutrition.fiberPer1000 = v; }) })),

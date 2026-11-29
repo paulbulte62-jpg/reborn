@@ -158,6 +158,7 @@ export function scheduleMulti(sessions, legKeys) {
       if (legs && N.some(hardLeg)) c += 10;
       if (hard && N.some(isLegs)) c += 4;
       if (legs && N.some(isLegs)) c += 8;
+      else if (S.some((s) => s.sport === 'lift') && N.some((s) => s.sport === 'lift')) c += 1.5;
       const runHard = S.some((s) => s.sport === 'run' && hardLeg(s)), bikeHard = S.some((s) => s.sport === 'bike' && hardLeg(s));
       if (runHard && N.some((s) => s.sport === 'run' && hardLeg(s))) c += 6;
       if (bikeHard && N.some((s) => s.sport === 'bike' && hardLeg(s))) c += 4;

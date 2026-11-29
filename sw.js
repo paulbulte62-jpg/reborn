@@ -1,5 +1,5 @@
 // Service worker Reborn (généré par tools/build_mobile.py, ne pas modifier)
-const VERSION = '1f9e7251d5fc';
+const VERSION = '6eead8ab4c7c';
 const CACHE = 'reborn-' + VERSION;
 const ASSETS = [
   "./",

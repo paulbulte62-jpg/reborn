@@ -6,12 +6,34 @@ import { round, diffDays, addDays, mean } from './util.js';
 export const KCAL_PER_KG = 7700; // énergie approximative d'1 kg de tissu adipeux
 
 export const ACTIVITY_LEVELS = [
-  { v: 1.4, label: '1,40 — peu actif malgré les séances' },
-  { v: 1.5, label: '1,50 — actif' },
-  { v: 1.55, label: '1,55 — actif + 8 séances/sem (recommandé au départ)' },
-  { v: 1.65, label: '1,65 — très actif (métier debout + 8 séances)' },
-  { v: 1.75, label: '1,75 — extrêmement actif' },
+  { v: 1.4, label: '1,40 — peu actif (0 à 3 séances par semaine)' },
+  { v: 1.5, label: '1,50 — actif (4 à 5 séances par semaine)' },
+  { v: 1.55, label: '1,55 — très actif (6 à 9 séances par semaine + pas quotidiens)' },
+  { v: 1.65, label: '1,65 — très actif (10 à 12 séances, ou métier debout + 8 séances)' },
+  { v: 1.75, label: '1,75 — extrêmement actif (13 séances ou plus, ou métier physique)' },
 ];
+
+// Facteur d'activité conseillé selon le nombre de séances par semaine
+export function activityForSessions(n) {
+  return n <= 3 ? 1.4 : n <= 5 ? 1.5 : n <= 9 ? 1.55 : n <= 12 ? 1.65 : 1.75;
+}
+
+// Rythmes de perte de poids (% du poids par semaine)
+export const LOSS_PACES = {
+  doux: { label: 'Doux', pct: 0.25, desc: 'environ 0,25 % du poids par semaine : très facile à tenir' },
+  modere: { label: 'Modéré', pct: 0.5, desc: 'environ 0,5 % du poids par semaine : le meilleur compromis (recommandé)' },
+  soutenu: { label: 'Soutenu', pct: 0.75, desc: 'environ 0,75 % du poids par semaine : plus exigeant, à surveiller' },
+};
+export const GAIN_PCT = 0.2; // prise de masse « propre » : environ 0,2 % du poids par semaine
+
+// Écart calorique (déficit positif, surplus négatif) et protéines selon l'objectif physique.
+export function nutritionForGoal(body, pace, weight) {
+  const w = weight > 0 ? weight : 75;
+  if (body === 'maintien') return { deficit: 0, proteinPerKg: 1.6 };
+  if (body === 'prise') return { deficit: -Math.max(150, Math.min(350, Math.round((GAIN_PCT / 100) * w * KCAL_PER_KG / 7 / 10) * 10)), proteinPerKg: 1.8 };
+  const pct = (LOSS_PACES[pace] || LOSS_PACES.modere).pct;
+  return { deficit: Math.max(200, Math.min(750, Math.round((pct / 100) * w * KCAL_PER_KG / 7 / 10) * 10)), proteinPerKg: 1.9 };
+}
 
 export function defaultSettings() {
   return {
@@ -23,7 +45,7 @@ export function defaultSettings() {
     bike: { ftp: null },
     swim: { css: null, t400: null, t200: null },
     status: { success: 80, partial: 50 },
-    goals: { weeklyLossKg: null },
+    goals: { weeklyLossKg: null, pace: 'modere', targetWeight: null },
     overrides: {},
     subs: {},
     createdAt: new Date().toISOString(),
@@ -69,7 +91,7 @@ export function computeTargets(settings) {
     lines.push(`Dépense totale remplacée par ta valeur mesurée : ${Math.round(tdee)} kcal`);
   }
   const kcalAuto = Math.round((tdee - n.deficit) / 10) * 10;
-  lines.push(`Objectif = ${Math.round(tdee)} − ${n.deficit} kcal de déficit = ${kcalAuto} kcal`);
+  lines.push(n.deficit > 0 ? `Objectif = ${Math.round(tdee)} − ${n.deficit} kcal de déficit = ${kcalAuto} kcal` : n.deficit < 0 ? `Objectif = ${Math.round(tdee)} + ${-n.deficit} kcal de surplus = ${kcalAuto} kcal` : `Objectif = dépense totale (maintien) = ${kcalAuto} kcal`);
   const o = n.override || {};
   const kcal = o.kcal || kcalAuto;
   const protein = o.protein || Math.round((n.proteinPerKg * w) / 5) * 5;

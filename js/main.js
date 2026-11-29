@@ -73,15 +73,14 @@ function renderProgramStep() {
   main.appendChild(h('div.view', h('div.card', { style: { maxWidth: '900px', margin: '4vh auto' } },
     h('div.brand-mark', { style: { marginBottom: '14px' } }, 'R'),
     h('h2', 'Ton programme'),
-    h('p.muted', 'Choisis tes sports, le nombre de séances par semaine, ton niveau et ton objectif : le programme complet est construit pour toi (progression, semaines allégées, tests, affûtage avant une course).'),
+    h('p.muted', 'Quelques questions sur tes objectifs : ton programme complet est construit pour toi (séances, progression, semaines allégées, calories, affûtage avant une épreuve).'),
     h('div.mt-16', form.el),
     h('button.btn.primary.block.mt-16', { type: 'button', onclick: () => {
       const v = form.getValue();
+      if (v?.error) { toast(v.error, 'err', 3500); return; }
       if (!v) { toast('Corrige d’abord les points signalés', 'err'); return; }
       updateSettings((s) => {
-        s.program = v.program;
-        s.overrides = {};
-        applyFormRefs(s, v, todayISO());
+        applyFormRefs(s, v, todayISO(), { fresh: true });
         s.meta = { ...(s.meta || {}) };
         delete s.meta.onboarding;
       });

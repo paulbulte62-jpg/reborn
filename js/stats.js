@@ -4,11 +4,11 @@
 // passée met automatiquement toutes les statistiques à jour.
 
 import { state, foodByDate, runsByDate, workoutsByDate } from './store.js';
-import { START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS, configureProgram, PROGRAM, LEVEL_VDOT, GOALS } from './program.js';
+import { START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS, configureProgram, PROGRAM, LEVEL_VDOT, GOALS, TEMPLATE } from './program.js';
 import { computeTargets, dayNutrition, nutritionRespected, trend, trendAt } from './nutrition.js';
 import { EXERCISES, SESSIONS } from './exercises.js';
 import { runningReference, SWIM_LEVEL_CSS } from './running.js';
-import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp, fmtDate } from './util.js';
+import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp, fmtDate, fmtSigned } from './util.js';
 
 export const TASK_LABELS = {
   lift: 'Musculation terminée',
@@ -259,13 +259,35 @@ export function bodySnapshot(ctx) {
   };
 }
 
+// Objectif physique courant : perte, maintien ou prise
+export function bodyGoal() {
+  return PROGRAM?.body || 'perte';
+}
+
+// Variation de poids visée par semaine (positive = perte, négative = prise, 0 = maintien)
 export function weeklyLossTarget(ctx) {
-  return ctx.settings.goals.weeklyLossKg || ctx.targets.weeklyLoss;
+  const b = bodyGoal();
+  if (b === 'maintien') return 0;
+  const v = ctx.settings.goals.weeklyLossKg ? Math.abs(ctx.settings.goals.weeklyLossKg) : Math.abs(ctx.targets.weeklyLoss);
+  return b === 'prise' ? -v : v;
 }
 
 export function plannedWeightAt(iso, ctx) {
   const days = clamp(diffDays(START, iso), 0, TOTAL_DAYS);
-  return ctx.settings.profile.startWeight - (weeklyLossTarget(ctx) * days) / 7;
+  const start = ctx.settings.profile.startWeight;
+  let w = start - (weeklyLossTarget(ctx) * days) / 7;
+  const tw = ctx.settings.goals.targetWeight;
+  if (tw > 0 && bodyGoal() === 'perte' && tw < start) w = Math.max(w, tw);
+  if (tw > 0 && bodyGoal() === 'prise' && tw > start) w = Math.min(w, tw);
+  return w;
+}
+
+// Un écart de poids est-il dans le bon sens pour l'objectif ? (true / false / null si neutre)
+export function weightDeltaGood(delta) {
+  if (delta === null || delta === undefined || delta === 0) return null;
+  const b = bodyGoal();
+  if (b === 'maintien') return Math.abs(delta) <= 1.5;
+  return b === 'prise' ? delta > 0 : delta < 0;
 }
 
 // ------------------------------------------------------------------ musculation
@@ -343,6 +365,7 @@ export function suggestLoad(exId, week, role, date, ctx) {
   if (!def || !g0) return null;
   const hist = exerciseHistory(exId, ctx).filter((h) => h.date < date);
   const rpeT = midOf(g0.rpe) || 7;
+  if (role === 'plyo') return { text: 'Pliométrie : qualité et réactivité avant tout, arrête la série dès que les contacts au sol ralentissent.' };
   if (!hist.length) {
     if (def.unit === 's') return { text: `Tiens ${g0.reps} en gardant une position parfaite.` };
     return { text: `Première fois : choisis une charge qui te laisse environ ${Math.round(10 - rpeT)} répétitions en réserve (RPE ${g0.rpe}).`, first: true };
@@ -370,9 +393,12 @@ export function suggestLoad(exId, week, role, date, ctx) {
   return { ...base, weight: w, text: `Suggestion : ${fmtNum(w, 1)} kg${def.perHand ? ' par haltère' : ''} pour ${g0.reps} reps à RPE ${g0.rpe} (dernière fois ${lastTxt}${b.rpe ? ` à RPE ${b.rpe}` : ''}).` };
 }
 
+// Exercices du programme en cours, plus ceux déjà réalisés
 export function allExerciseIds() {
   const ids = [];
-  for (const s of Object.values(SESSIONS)) for (const e of s.exercises) if (!ids.includes(e.ex)) ids.push(e.ex);
+  const keys = [...new Set(Object.values(TEMPLATE || {}).map((t) => t?.lift).filter(Boolean))];
+  for (const k of keys) for (const e of SESSIONS[k]?.exercises || []) if (!ids.includes(e.ex)) ids.push(e.ex);
+  for (const w of state.workouts.values()) for (const ex of w.exercises || []) if (EXERCISES[ex.exId] && !ids.includes(ex.exId)) ids.push(ex.exId);
   return ids;
 }
 
@@ -435,7 +461,16 @@ export function weeklyReview(n, ctx) {
   if (s.liftsPlanned + s.cardioPlanned > 0 && s.liftsDone === s.liftsPlanned && s.cardioDone === s.cardioPlanned) msgs.push({ tone: 'good', text: 'Toutes les séances prévues ont été réalisées. Excellent travail.' });
   else if (s.finished) msgs.push({ tone: 'info', text: `Séances réalisées : ${[s.liftsPlanned ? `${s.liftsDone}/${s.liftsPlanned} musculation` : null, s.runsPlanned ? `${s.runsDone}/${s.runsPlanned} course` : null, s.bikesPlanned ? `${s.bikesDone}/${s.bikesPlanned} vélo` : null, s.swimsPlanned ? `${s.swimsDone}/${s.swimsPlanned} natation` : null].filter(Boolean).join(', ')}.` });
   if (s.regularity !== null && s.regularity < 60) msgs.push({ tone: 'warn', text: 'Régularité inférieure à 60 % : simplifie la semaine prochaine en priorisant les séances principales, les pas et les protéines.' });
-  if (s.weightDelta !== null) {
+  const body = bodyGoal();
+  if (s.weightDelta !== null && body === 'prise') {
+    const gain = (s.weightDelta / w) * 100;
+    if (gain > 0.5) msgs.push({ tone: 'warn', text: `Prise rapide (+${fmtNum(gain, 1)} % du poids en une semaine) : au-delà de 0,25 à 0,5 %, c’est surtout du gras. Retire environ 150 kcal si cela se confirme.` });
+    else if (s.weightDelta <= 0 && prev?.weightDelta !== null && prev?.weightDelta <= 0 && s.kcalDays >= 5) msgs.push({ tone: 'warn', text: 'Poids stable ou en baisse depuis 2 semaines : ajoute environ 150 kcal (glucides) pour relancer la prise de masse.' });
+    else if (s.weightDelta > 0) msgs.push({ tone: 'good', text: `Tendance de poids : +${fmtNum(s.weightDelta, 2)} kg sur la semaine, une prise de masse progressive.` });
+  } else if (s.weightDelta !== null && body === 'maintien') {
+    if (Math.abs(s.weightDelta) > 0.6 && prev?.weightDelta !== null && Math.sign(prev?.weightDelta || 0) === Math.sign(s.weightDelta) && Math.abs(prev?.weightDelta || 0) > 0.3) msgs.push({ tone: 'warn', text: `Ton poids ${s.weightDelta > 0 ? 'monte' : 'baisse'} depuis 2 semaines (${fmtSigned(s.weightDelta, 2, 'kg')} cette semaine) : ${s.weightDelta > 0 ? 'retire' : 'ajoute'} environ 150 kcal par jour pour revenir à l’équilibre.` });
+    else msgs.push({ tone: 'good', text: `Poids stable (${fmtSigned(s.weightDelta, 2, 'kg')} sur la semaine) : objectif de maintien respecté.` });
+  } else if (s.weightDelta !== null) {
     const pct = (-s.weightDelta / w) * 100;
     if (pct > 1) msgs.push({ tone: 'warn', text: `Perte rapide (${fmtNum(pct, 1)} % du poids en une semaine). Au-delà de 1 %/semaine, le risque de perdre du muscle augmente : ajoute environ 150 kcal (glucides) si cela se confirme la semaine suivante. Les premières semaines incluent souvent de l’eau et du glycogène.` });
     else if (s.weightDelta >= 0 && prev?.weightDelta !== null && prev?.weightDelta >= 0 && s.kcalDays >= 5) msgs.push({ tone: 'warn', text: 'Tendance de poids stable depuis 2 semaines alors que tes calories sont renseignées : vérifie la précision de la saisie (huiles, sauces, boissons), puis réduis de 100 à 150 kcal ou ajoute des pas.' });
@@ -443,8 +478,8 @@ export function weeklyReview(n, ctx) {
   } else if (s.weighIns < 3) {
     msgs.push({ tone: 'info', text: 'Pèse-toi au moins 4 matins par semaine (après les toilettes, avant de manger) pour obtenir une tendance fiable.' });
   }
-  if (s.avgProtein !== null && s.avgProtein < ctx.targets.protein * 0.85) msgs.push({ tone: 'warn', text: `Protéines moyennes : ${s.avgProtein} g pour un objectif de ${ctx.targets.protein} g. C’est le levier n° 1 pour garder ton muscle en déficit.` });
-  if (s.avgSleep !== null && s.avgSleep < 6.5) msgs.push({ tone: 'warn', text: `Sommeil moyen de ${fmtNum(s.avgSleep, 1)} h : vise 7 h 30 ou plus, la récupération et la perte de gras en dépendent.` });
+  if (s.avgProtein !== null && s.avgProtein < ctx.targets.protein * 0.85) msgs.push({ tone: 'warn', text: `Protéines moyennes : ${s.avgProtein} g pour un objectif de ${ctx.targets.protein} g. ${body === 'prise' ? 'Sans elles, le surplus calorique se transforme surtout en gras.' : 'C’est le levier n° 1 pour garder ton muscle' + (body === 'perte' ? ' en déficit.' : '.')}` });
+  if (s.avgSleep !== null && s.avgSleep < 6.5) msgs.push({ tone: 'warn', text: `Sommeil moyen de ${fmtNum(s.avgSleep, 1)} h : vise 7 h 30 ou plus, la récupération${body === 'perte' ? ' et la perte de gras' : ' et la progression'} en dépendent.` });
   if (s.avgFatigue !== null && s.avgFatigue >= 4) msgs.push({ tone: 'warn', text: 'Fatigue élevée en moyenne : n’hésite pas à alléger une séance ou à anticiper la prochaine semaine de récupération.' });
   if (s.avgSteps !== null && s.avgSteps < ctx.settings.steps.goal * 0.8) msgs.push({ tone: 'info', text: `Moyenne de ${fmtNum(s.avgSteps)} pas : une marche de 20 min après le dîner ajoute environ 2 500 pas.` });
   const next = WEEKS[n + 1];
@@ -497,7 +532,14 @@ export function badges(ctx, g = globalStats(ctx)) {
   const prot = runLen((s) => (s.nut.protein || 0) >= ctx.targets.protein);
   add('protein7', 'Protéines ×7', '7 jours d’affilée à l’objectif de protéines', prot >= 7, `Record : ${prot} j`);
   const snap = bodySnapshot(ctx);
-  for (const k of [2, 5, 8]) add('loss' + k, `−${k} kg`, `Tendance de poids à −${k} kg du départ`, snap.deltaWeight !== null && snap.deltaWeight <= -k, snap.deltaWeight !== null ? `${fmtNum(snap.deltaWeight, 1)} kg` : 'Aucune pesée');
+  const bg = bodyGoal();
+  if (bg === 'perte') for (const k of [2, 5, 8]) add('loss' + k, `−${k} kg`, `Tendance de poids à −${k} kg du départ`, snap.deltaWeight !== null && snap.deltaWeight <= -k, snap.deltaWeight !== null ? `${fmtNum(snap.deltaWeight, 1)} kg` : 'Aucune pesée');
+  else if (bg === 'prise') for (const k of [1, 2, 4]) add('gain' + k, `+${k} kg`, `Tendance de poids à +${k} kg du départ`, snap.deltaWeight !== null && snap.deltaWeight >= k, snap.deltaWeight !== null ? `${fmtSigned(snap.deltaWeight, 1, 'kg')}` : 'Aucune pesée');
+  else {
+    const wk = Math.floor(Math.max(0, diffDays(START, ctx.today)) / 7);
+    const stable = snap.deltaWeight !== null && Math.abs(snap.deltaWeight) <= 1.5;
+    for (const k of [4, 8, 12]) add('stable' + k, `Stable ${k} sem.`, `Poids à ±1,5 kg du départ après ${k} semaines`, stable && wk >= k, snap.deltaWeight !== null ? `${fmtSigned(snap.deltaWeight, 1, 'kg')} · semaine ${wk}` : 'Aucune pesée');
+  }
   for (const [b, info] of Object.entries(BLOCS)) {
     const weeks = []; for (let n = info.weeks[0]; n <= info.weeks[1]; n++) weeks.push(weekSummary(n, ctx));
     const done = weeks.every((w) => w.finished);
@@ -526,7 +568,9 @@ export function milestones(ctx) {
     const weeks = []; for (let k = b.weeks[0]; k <= n; k++) weeks.push(weekSummary(k, ctx));
     const counted = weeks.flatMap((w) => w.statuses.filter((s) => s.counted));
     const reg = counted.length ? Math.round(mean(counted.map((s) => s.rate))) : null;
-    ms.push({ n, date, target, actual, done: date < ctx.today, reached: actual !== null && actual <= target + 0.3, regularity: reg, label: n === WEEKS_COUNT ? 'Fin du programme' : `Fin du bloc ${b.name}` });
+    const bg = bodyGoal();
+    const reached = actual !== null && (bg === 'prise' ? actual >= target - 0.3 : bg === 'maintien' ? Math.abs(actual - target) <= 1.5 : actual <= target + 0.3);
+    ms.push({ n, date, target, actual, done: date < ctx.today, reached, regularity: reg, body: bg, label: n === WEEKS_COUNT ? 'Fin du programme' : `Fin du bloc ${b.name}` });
   }
   return { list: ms, snap };
 }

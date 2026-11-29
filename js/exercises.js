@@ -191,8 +191,118 @@ export const EXERCISES = {
   },
 };
 
+// ---------------------------------------------------------------- renforcement (sports d'endurance, santé)
+Object.assign(EXERCISES, {
+  goblet_squat: {
+    name: 'Squat goblet', muscles: ['Quadriceps', 'Fessiers', 'Gainage'], equip: 'Haltère ou kettlebell', unit: 'kg', inc: 2, lower: true,
+    cues: ['Haltère tenu contre la poitrine, coudes vers le bas.', 'Descends entre tes talons, buste droit, genoux dans l’axe des pieds.', 'Remonte en poussant le sol, sans arrondir le dos.'],
+    alt: 'Squat au poids du corps ou presse à cuisses.',
+  },
+  step_up: {
+    name: 'Montées sur banc (step-up)', muscles: ['Quadriceps', 'Fessiers', 'Équilibre'], equip: 'Banc ou marche + haltères', unit: 'kg', inc: 2, perHand: true, perSide: true, lower: true,
+    cues: ['Pied entier posé sur le banc (hauteur à mi-cuisse environ).', 'Monte en poussant uniquement avec la jambe du haut, sans t’aider de celle du bas.', 'Redescends lentement en 2-3 secondes : c’est la partie qui protège les genoux en descente.'],
+    alt: 'Fentes avant ou split squat.',
+  },
+  step_down: {
+    name: 'Descentes contrôlées (step-down)', muscles: ['Quadriceps', 'Fessiers', 'Stabilité du genou'], equip: 'Marche ou banc bas', unit: 'bw', inc: 2, perSide: true, lower: true,
+    cues: ['Debout sur une marche sur une jambe, l’autre dans le vide.', 'Descends en 3 secondes jusqu’à effleurer le sol du talon, genou bien aligné avec le 2e orteil.', 'Le meilleur exercice pour encaisser les descentes en trail. Lest possible avec un haltère.'],
+    alt: 'Squat sur une jambe assisté (main sur un mur).',
+  },
+  sdt_roumain: {
+    name: 'Soulevé de terre roumain (haltères)', muscles: ['Ischio-jambiers', 'Fessiers', 'Lombaires'], equip: 'Haltères ou barre', unit: 'kg', inc: 2, perHand: true, lower: true,
+    cues: ['Genoux légèrement fléchis et fixes, dos neutre.', 'Recule les hanches en faisant glisser les haltères le long des cuisses jusqu’à l’étirement des ischios.', 'Remonte en poussant les hanches vers l’avant, fessiers serrés.'],
+    alt: 'Soulevé de terre roumain à la barre ou good morning léger.',
+  },
+  sdt_unilateral: {
+    name: 'Soulevé de terre une jambe', muscles: ['Ischio-jambiers', 'Fessiers', 'Équilibre'], equip: 'Haltère ou kettlebell', unit: 'kg', inc: 2, perSide: true, lower: true,
+    cues: ['Sur une jambe, genou légèrement fléchi, haltère dans la main opposée.', 'Bascule le buste en tendant la jambe libre derrière toi, bassin bien de face.', 'Remonte lentement. Stabilité de la cheville et de la hanche avant la charge.'],
+    alt: 'Soulevé de terre roumain sur deux jambes.',
+  },
+  nordic: {
+    name: 'Curl nordique (ischios)', muscles: ['Ischio-jambiers'], equip: 'Pieds calés (partenaire, barre, banc)', unit: 'bw', inc: 0, lower: true,
+    cues: ['À genoux, chevilles bloquées, corps aligné des genoux à la tête.', 'Descends le plus lentement possible vers l’avant, rattrape-toi avec les mains.', 'Remonte en t’aidant des bras au début. Prévient les déchirures des ischios chez les coureurs.'],
+    alt: 'Leg curl allongé, descente en 4 secondes.',
+  },
+  mollets_unilateral: {
+    name: 'Mollets sur une jambe (marche)', muscles: ['Mollets', 'Tendon d’Achille'], equip: 'Marche (+ haltère)', unit: 'bw', inc: 2, perSide: true,
+    cues: ['Avant du pied sur une marche, talon dans le vide, une main au mur pour l’équilibre.', 'Monte au maximum, redescends en 3 secondes jusqu’à l’étirement complet.', 'Protège le tendon d’Achille et les mollets du coureur. Lest dans la main quand 20 répétitions deviennent faciles.'],
+    alt: 'Mollets debout à la machine.',
+  },
+  pont_unilateral: {
+    name: 'Pont fessier une jambe', muscles: ['Fessiers', 'Ischio-jambiers'], equip: 'Sol ou banc', unit: 'bw', inc: 2, perSide: true,
+    cues: ['Dos au sol (ou épaules sur un banc), un pied à plat, l’autre jambe tendue.', 'Monte les hanches en serrant le fessier, bassin bien horizontal.', 'Pause d’1 seconde en haut.'],
+    alt: 'Pont fessier deux jambes lesté.',
+  },
+  pont_fessier: {
+    name: 'Pont fessier', muscles: ['Fessiers', 'Ischio-jambiers'], equip: 'Sol (+ haltère ou disque)', unit: 'bw', inc: 2.5,
+    cues: ['Dos au sol, pieds à plat près des fesses.', 'Monte les hanches en serrant les fessiers, côtes basses, sans cambrer.', 'Pause d’1 seconde en haut. Lest posé sur les hanches quand c’est facile.'],
+    alt: 'Hip thrust machine.',
+  },
+  marche_laterale: {
+    name: 'Marche latérale avec élastique', muscles: ['Moyen fessier', 'Stabilité du bassin'], equip: 'Mini-élastique', unit: 'bw', inc: 0, perSide: true,
+    cues: ['Élastique au-dessus des genoux ou aux chevilles, légère flexion des genoux.', 'Pas latéraux contrôlés, pieds parallèles, sans laisser les genoux rentrer.', 'Renforce le moyen fessier : limite les douleurs de genou et de hanche en course.'],
+    alt: 'Abduction de hanche allongé sur le côté.',
+  },
+  pogo: {
+    name: 'Sauts pogo (chevilles)', muscles: ['Mollets', 'Tendons', 'Réactivité'], equip: 'Poids du corps', unit: 'bw', inc: 0,
+    cues: ['Petits sauts rapides sur l’avant du pied, genoux presque tendus.', 'Contact au sol le plus court possible, comme un ressort.', 'Arrête dès que la qualité baisse : c’est un exercice de réactivité, pas d’endurance.'],
+    alt: 'Corde à sauter.',
+  },
+  sauts_boite: {
+    name: 'Sauts sur box', muscles: ['Quadriceps', 'Fessiers', 'Puissance'], equip: 'Box ou banc stable', unit: 'bw', inc: 0, lower: true,
+    cues: ['Saut à deux pieds vers une box basse à moyenne, réception souple et silencieuse.', 'Redescends en marchant (pas en sautant).', 'Repos complet entre les séries : qualité et puissance avant tout.'],
+    alt: 'Squat sauté sans réception en hauteur.',
+  },
+  equilibre: {
+    name: 'Équilibre sur une jambe', muscles: ['Chevilles', 'Proprioception'], equip: 'Sol, coussin instable si disponible', unit: 's', inc: 0, perSide: true,
+    cues: ['Sur une jambe, genou légèrement fléchi.', 'Progression : yeux fermés, puis sur coussin instable, puis en lançant une balle.', 'Indispensable en trail pour les chevilles.'],
+    alt: 'Équilibre sur une jambe en se brossant les dents.',
+  },
+  gainage_lateral: {
+    name: 'Gainage latéral', muscles: ['Obliques', 'Moyen fessier', 'Gainage'], equip: 'Poids du corps', unit: 's', inc: 0, perSide: true,
+    cues: ['Coude sous l’épaule, corps aligné de la tête aux pieds.', 'Hanches hautes, ne laisse pas le bassin tomber.', 'Version plus facile : genoux au sol.'],
+    alt: 'Pallof press.',
+  },
+  dead_bug: {
+    name: 'Dead bug', muscles: ['Abdominaux profonds', 'Gainage'], equip: 'Poids du corps', unit: 'bw', inc: 0,
+    cues: ['Dos au sol, bras vers le plafond, hanches et genoux à 90°.', 'Bas du dos plaqué au sol, tends lentement un bras et la jambe opposée.', 'Expire en tendant, reviens et change de côté.'],
+    alt: 'Bird dog (à quatre pattes).',
+  },
+  extension_lombaire: {
+    name: 'Extension lombaire', muscles: ['Lombaires', 'Fessiers', 'Ischio-jambiers'], equip: 'Banc à lombaires ou sol (superman)', unit: 'bw', inc: 2.5,
+    cues: ['Bassin calé, descends le buste dos neutre.', 'Remonte jusqu’à l’alignement du corps, sans hyper-extension.', 'Mouvement contrôlé : protège le dos dans la position du cycliste.'],
+    alt: 'Superman au sol.',
+  },
+  pullover_poulie: {
+    name: 'Pull-over poulie bras tendus', muscles: ['Grand dorsal', 'Triceps (longue portion)'], equip: 'Poulie haute ou élastique', unit: 'kg', inc: 2.5,
+    cues: ['Face à la poulie, bras presque tendus, buste légèrement penché.', 'Ramène la barre jusqu’aux cuisses en gardant les bras tendus.', 'Reproduit la phase de traction de la nage.'],
+    alt: 'Pull-over haltère allongé.',
+  },
+  rotation_externe: {
+    name: 'Rotation externe d’épaule', muscles: ['Coiffe des rotateurs'], equip: 'Élastique ou poulie', unit: 'kg', inc: 1, perSide: true,
+    cues: ['Coude collé au corps à 90° (serviette roulée sous le bras).', 'Tourne l’avant-bras vers l’extérieur sans décoller le coude.', 'Charge très légère, mouvement lent : protège l’épaule du nageur.'],
+    alt: 'Rotation externe allongé sur le côté avec haltère léger.',
+  },
+  ytw: {
+    name: 'Y-T-W (haltères légers)', muscles: ['Trapèzes moyens et inférieurs', 'Deltoïdes postérieurs'], equip: 'Banc incliné + haltères légers', unit: 'kg', inc: 1, perHand: true,
+    cues: ['Allongé ventre sur un banc incliné, bras pendants.', 'Monte les bras en Y, puis en T, puis en W : chaque lettre compte pour une répétition.', 'Pouces vers le haut, omoplates serrées, aucune impulsion.'],
+    alt: 'Face pull à la poulie.',
+  },
+  dev_halteres_assis: {
+    name: 'Développé épaules haltères assis', muscles: ['Épaules', 'Triceps'], equip: 'Haltères + banc', unit: 'kg', inc: 2, perHand: true,
+    cues: ['Dos calé contre le dossier, haltères à hauteur d’oreilles.', 'Pousse à la verticale sans cambrer.', 'Redescends contrôlé jusqu’à environ 90° aux coudes.'],
+    alt: 'Développé militaire à la machine.',
+  },
+  farmer: {
+    name: 'Marche du fermier', muscles: ['Avant-bras', 'Trapèzes', 'Gainage'], equip: 'Haltères ou kettlebells lourds', unit: 's', inc: 0,
+    cues: ['Un haltère lourd dans chaque main, épaules basses, buste droit.', 'Marche à petits pas en gardant le gainage.', 'Excellent pour la posture et la santé du dos.'],
+    alt: 'Tenue statique des haltères.',
+  },
+});
+
 // Rôles : main = mouvement principal (le plus lourd), sec = secondaire,
-// acc = accessoire (isolation), core = gainage.
+// acc = accessoire (isolation), core = gainage, renfo = renforcement
+// (sports d'endurance, santé), plyo = pliométrie.
 export const SESSIONS = {
   LA: {
     key: 'LA', name: 'Bas du corps A', focus: 'Squat & quadriceps', short: 'Jambes A',
@@ -309,25 +419,97 @@ Object.assign(SESSIONS, {
   },
 });
 
-export const ROLE_LABEL ={ main: 'Principal', sec: 'Secondaire', acc: 'Accessoire', core: 'Gainage' };
+// Séances de renforcement ciblé (30 à 45 min) par sport.
+const R = (ex, role = 'renfo', note) => ({ ex, role, ...(note ? { note } : {}) });
+Object.assign(SESSIONS, {
+  RC: {
+    key: 'RC', name: 'Renfo coureur A', focus: 'Jambes unilatérales, mollets, gainage', short: 'Renfo A', renfo: 'run',
+    muscles: ['Quadriceps', 'Fessiers', 'Ischios', 'Mollets', 'Gainage'],
+    exercises: [R('step_up'), R('sdt_unilateral'), R('mollets_unilateral'), R('marche_laterale'), R('gainage_lateral', 'core'), R('pogo', 'plyo')],
+  },
+  RD: {
+    key: 'RD', name: 'Renfo coureur B', focus: 'Chaîne postérieure, hanches, gainage', short: 'Renfo B', renfo: 'run',
+    muscles: ['Fessiers', 'Ischios', 'Quadriceps', 'Mollets', 'Abdos'],
+    exercises: [R('fente_bulgare'), R('nordic'), R('pont_unilateral'), R('mollets_assis'), R('dead_bug', 'core'), R('planche', 'core')],
+  },
+  RT: {
+    key: 'RT', name: 'Renfo trail A', focus: 'Montées, descentes, chevilles', short: 'Renfo trail A', renfo: 'trail',
+    muscles: ['Quadriceps', 'Fessiers', 'Mollets', 'Chevilles', 'Gainage'],
+    exercises: [R('step_up'), R('step_down'), R('sdt_unilateral'), R('mollets_unilateral'), R('equilibre', 'core'), R('sauts_boite', 'plyo')],
+  },
+  RU: {
+    key: 'RU', name: 'Renfo trail B', focus: 'Quadriceps excentriques, hanches, gainage', short: 'Renfo trail B', renfo: 'trail',
+    muscles: ['Quadriceps', 'Ischios', 'Fessiers', 'Mollets', 'Abdos'],
+    exercises: [R('fente_bulgare', 'renfo', 'Descente lente en 3 secondes : prépare les quadriceps aux descentes.'), R('nordic'), R('marche_laterale'), R('mollets_assis'), R('gainage_lateral', 'core'), R('pogo', 'plyo')],
+  },
+  RV: {
+    key: 'RV', name: 'Renfo cycliste A', focus: 'Force des jambes, bas du dos', short: 'Renfo vélo A', renfo: 'bike',
+    muscles: ['Quadriceps', 'Fessiers', 'Ischios', 'Lombaires', 'Gainage'],
+    exercises: [R('goblet_squat'), R('sdt_roumain'), R('fente_bulgare'), R('extension_lombaire'), R('planche', 'core'), R('gainage_lateral', 'core')],
+  },
+  RW: {
+    key: 'RW', name: 'Renfo cycliste B', focus: 'Fessiers, posture du haut du corps', short: 'Renfo vélo B', renfo: 'bike',
+    muscles: ['Fessiers', 'Quadriceps', 'Dos', 'Épaules', 'Abdos'],
+    exercises: [R('step_up'), R('hip_thrust'), R('rowing_unilateral'), R('face_pull'), R('dead_bug', 'core'), R('pallof', 'core')],
+  },
+  RN: {
+    key: 'RN', name: 'Renfo nageur A', focus: 'Traction, coiffe des rotateurs', short: 'Renfo nage A', renfo: 'swim',
+    muscles: ['Dos', 'Épaules', 'Coiffe des rotateurs', 'Pectoraux', 'Gainage'],
+    exercises: [R('tirage_vertical'), R('pullover_poulie'), R('pompes'), R('rotation_externe'), R('planche', 'core'), R('dead_bug', 'core')],
+  },
+  RO: {
+    key: 'RO', name: 'Renfo nageur B', focus: 'Haut du dos, épaules, jambes', short: 'Renfo nage B', renfo: 'swim',
+    muscles: ['Dos', 'Épaules', 'Jambes', 'Gainage'],
+    exercises: [R('rowing_unilateral'), R('dev_halteres_assis'), R('ytw'), R('goblet_squat'), R('gainage_lateral', 'core'), R('extension_lombaire')],
+  },
+  RX: {
+    key: 'RX', name: 'Renfo triathlète', focus: 'Jambes, épaules et gainage en une séance', short: 'Renfo tri', renfo: 'tri',
+    muscles: ['Jambes', 'Fessiers', 'Dos', 'Épaules', 'Gainage'],
+    exercises: [R('step_up'), R('sdt_unilateral'), R('tirage_vertical'), R('rotation_externe'), R('mollets_unilateral'), R('gainage_lateral', 'core')],
+  },
+  RS: {
+    key: 'RS', name: 'Renfo santé A', focus: 'Tout le corps, mouvements de base', short: 'Renfo santé A', renfo: 'sante',
+    muscles: ['Jambes', 'Pectoraux', 'Dos', 'Fessiers', 'Gainage'],
+    exercises: [R('goblet_squat'), R('pompes'), R('rowing_unilateral'), R('pont_fessier'), R('planche', 'core'), R('farmer', 'core')],
+  },
+  RR: {
+    key: 'RR', name: 'Renfo santé B', focus: 'Tout le corps, équilibre et posture', short: 'Renfo santé B', renfo: 'sante',
+    muscles: ['Jambes', 'Épaules', 'Dos', 'Ischios', 'Gainage'],
+    exercises: [R('step_up'), R('dev_halteres_assis'), R('tirage_vertical'), R('sdt_roumain'), R('dead_bug', 'core'), R('gainage_lateral', 'core')],
+  },
+});
+
+export const ROLE_LABEL = { main: 'Principal', sec: 'Secondaire', acc: 'Accessoire', core: 'Gainage', renfo: 'Renforcement', plyo: 'Pliométrie' };
 export const ROLE_REST = {
   main: { text: '2 min 30 à 3 min', sec: 165 },
   sec: { text: '2 min', sec: 120 },
   acc: { text: '1 min 15 à 1 min 30', sec: 80 },
   core: { text: '45 s à 1 min', sec: 50 },
+  renfo: { text: '1 min à 1 min 30', sec: 75 },
+  plyo: { text: '1 min 30 (qualité avant tout)', sec: 90 },
 };
 
 // Groupes musculaires "principaux" pour le comptage des séries dures par semaine.
 export const MUSCLE_GROUPS = {
   Pectoraux: ['bench', 'dips', 'dev_incline_halteres', 'ecarte_poulie', 'pompes'],
-  Dos: ['rowing_barre', 'tractions', 'tirage_vertical', 'rowing_unilateral', 'tirage_horizontal', 'face_pull', 'oiseau'],
-  Épaules: ['ohp', 'elev_laterales', 'face_pull', 'oiseau'],
+  Dos: ['rowing_barre', 'tractions', 'tirage_vertical', 'rowing_unilateral', 'tirage_horizontal', 'face_pull', 'oiseau', 'pullover_poulie', 'ytw'],
+  Épaules: ['ohp', 'elev_laterales', 'face_pull', 'oiseau', 'dev_halteres_assis', 'rotation_externe', 'ytw'],
   Bras: ['curl_ez', 'curl_incline', 'ext_triceps_poulie', 'ext_triceps_nuque', 'dips'],
-  Quadriceps: ['squat', 'presse', 'legext', 'fente_bulgare'],
-  'Ischios & fessiers': ['deadlift', 'legcurl_allonge', 'legcurl_assis', 'hip_thrust', 'fente_bulgare'],
-  Mollets: ['mollets_debout', 'mollets_assis'],
-  Abdos: ['planche', 'pallof'],
+  Quadriceps: ['squat', 'presse', 'legext', 'fente_bulgare', 'goblet_squat', 'step_up', 'step_down'],
+  'Ischios & fessiers': ['deadlift', 'legcurl_allonge', 'legcurl_assis', 'hip_thrust', 'fente_bulgare', 'sdt_roumain', 'sdt_unilateral', 'nordic', 'pont_unilateral', 'pont_fessier', 'marche_laterale'],
+  Mollets: ['mollets_debout', 'mollets_assis', 'mollets_unilateral', 'pogo'],
+  Abdos: ['planche', 'pallof', 'gainage_lateral', 'dead_bug', 'extension_lombaire'],
 };
+// Séances de renforcement ciblé selon le sport (1 à 3 par semaine)
+export const RENFO_SPLITS = {
+  run: [['RC'], ['RC', 'RD'], ['RC', 'RD', 'RC']],
+  trail: [['RT'], ['RT', 'RU'], ['RT', 'RU', 'RT']],
+  bike: [['RV'], ['RV', 'RW'], ['RV', 'RW', 'RV']],
+  swim: [['RN'], ['RN', 'RO'], ['RN', 'RO', 'RN']],
+  tri: [['RX'], ['RC', 'RN'], ['RC', 'RN', 'RV']],
+  sante: [['RS'], ['RS', 'RR'], ['RS', 'RR', 'RS']],
+};
+export const RENFO_LABEL = { run: 'course à pied', trail: 'trail', bike: 'vélo', swim: 'natation', tri: 'triathlon', sante: 'santé et forme' };
 
 export function exName(id, settings) {
   const sub = settings?.subs?.[id];

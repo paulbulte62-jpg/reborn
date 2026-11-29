@@ -1,7 +1,7 @@
 import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, sparkline } from '../charts.js';
-import { buildCtx, globalStats, weekSummary, bodySnapshot, alerts, dayStatus, weekGoals, recoveryScore, plannedWeightAt, STATUS_LABEL } from '../stats.js';
+import { buildCtx, globalStats, weekSummary, bodySnapshot, alerts, dayStatus, weekGoals, recoveryScore, plannedWeightAt, STATUS_LABEL, weightDeltaGood, bodyGoal } from '../stats.js';
 import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL, PROGRAM } from '../program.js';
 import { fmtNum, fmtDate, fmtSigned, addDays, diffDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard } from './components.js';
@@ -18,7 +18,7 @@ export function render(root) {
 
   // ---- en-tête
   root.appendChild(h('div.page-head',
-    h('div', h('h1', 'Ma transformation'), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/${WEEKS_COUNT}`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
+    h('div', h('h1', { perte: 'Ma transformation', maintien: 'Ma forme', prise: 'Ma prise de muscle' }[bodyGoal()]), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/${WEEKS_COUNT}`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
     h('div.page-actions', h('a.btn', { href: '#/jour/' + focusDay }, icon('calendar', 18), 'Ma journée'))));
 
   const al = alerts(ctx);
@@ -47,7 +47,7 @@ export function render(root) {
     h('a.kpi', { href: '#/evolution' },
       h('div.stat-label', icon('body', 15), 'Poids (tendance)'),
       h('div.stat-value', snap.weight !== null ? fmtNum(snap.weight, 1) : '–', h('span.u', 'kg')),
-      h('div.stat-delta', snap.weight !== null ? h('span', h('span' + (snap.deltaWeight < 0 ? '.delta-good' : snap.deltaWeight > 0 ? '.delta-bad' : ''), fmtSigned(snap.deltaWeight, 1, 'kg')), ` depuis ${fmtNum(snap.startWeight, 1)} kg`) : `Départ : ${fmtNum(snap.startWeight, 1)} kg · aucune pesée`),
+      h('div.stat-delta', snap.weight !== null ? h('span', h('span' + (weightDeltaGood(snap.deltaWeight) === true ? '.delta-good' : weightDeltaGood(snap.deltaWeight) === false ? '.delta-bad' : ''), fmtSigned(snap.deltaWeight, 1, 'kg')), ` depuis ${fmtNum(snap.startWeight, 1)} kg`) : `Départ : ${fmtNum(snap.startWeight, 1)} kg · aucune pesée`),
       weights.length > 1 ? sparkline(weights, { color: 'var(--bodyc)' }) : null),
     h('a.kpi', { href: '#/evolution' },
       h('div.stat-label', icon('flame', 15), 'Masse grasse (tendance)'),

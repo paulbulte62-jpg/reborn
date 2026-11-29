@@ -1,7 +1,7 @@
 import { state, put, remove, uploadPhoto, deletePhoto, photoSrc } from '../store.js';
 import { h, icon, toast, numberInput, field, confirmDialog, segmented, resizeImage, modal } from '../ui.js';
 import { lineChart, barChart } from '../charts.js';
-import { buildCtx, bodySnapshot, plannedWeightAt, weekSummary, milestones } from '../stats.js';
+import { buildCtx, bodySnapshot, plannedWeightAt, weekSummary, milestones, weeklyLossTarget, bodyGoal, weightDeltaGood } from '../stats.js';
 import { trend, trendAt } from '../nutrition.js';
 import { START, END, WEEKS_COUNT, weekOf, weekEnd, photoDays } from '../program.js';
 import { fmtDate, fmtNum, fmtSigned, todayISO, isISODate, mean, round, diffDays } from '../util.js';
@@ -44,7 +44,7 @@ export function render(root) {
   root.appendChild(h('div.grid.cols-3.mt-16',
     entryCard(ctx),
     h('section.card.span-2',
-      h('div.card-head', h('h3', 'Poids'), h('span.small.muted', `Trajectoire visée : −${fmtNum(ctx.settings.goals.weeklyLossKg || ctx.targets.weeklyLoss, 2)} kg/semaine`)),
+      h('div.card-head', h('h3', 'Poids'), h('span.small.muted', weeklyLossTarget(ctx) === 0 ? 'Objectif : poids stable' : `Trajectoire visée : ${weeklyLossTarget(ctx) > 0 ? '−' : '+'}${fmtNum(Math.abs(weeklyLossTarget(ctx)), 2)} kg/semaine${ctx.settings.goals.targetWeight ? ` jusqu’à ${fmtNum(ctx.settings.goals.targetWeight, 1)} kg` : ''}`)),
       wChart)));
   const rawW = entries.filter((e) => e.weight > 0).map((e) => ({ x: e.date, y: e.weight }));
   const endD = ctx.today < END ? ctx.today : END;
@@ -124,17 +124,17 @@ export function render(root) {
   barChart(wkChart, {
     categories: weeks.map((w) => 'S' + w.n), catLabel: 'Semaine',
     series: [{ name: 'Variation', color: 'var(--bodyc)', values: weeks.map((w) => w.s.weightDelta ?? NaN), colors: weeks.map((w) => (w.s.weightDelta > 0 ? 'var(--serious)' : 'var(--bodyc)')), format: (v) => fmtSigned(v, 2, 'kg') }],
-    refLines: [{ y: -(ctx.settings.goals.weeklyLossKg || ctx.targets.weeklyLoss), label: 'visé' }],
+    refLines: [{ y: -weeklyLossTarget(ctx), label: 'visé' }],
     yFormat: (v) => fmtNum(v, 1), height: 200, empty: 'Il faut au moins 2 semaines de pesées.',
   });
 
   // ---- jalons
   const ms = milestones(ctx);
   root.appendChild(h('section.card.mt-16',
-    h('div.card-head', h('h3', icon('star', 18), 'Objectifs intermédiaires de poids'), h('span.small.muted', 'Calculés depuis ton poids de départ et la perte visée')),
+    h('div.card-head', h('h3', icon('star', 18), 'Objectifs intermédiaires de poids'), h('span.small.muted', bodyGoal() === 'maintien' ? 'Objectif : rester à ±1,5 kg de ton poids de départ' : `Calculés depuis ton poids de départ et la ${bodyGoal() === 'prise' ? 'prise' : 'perte'} visée`)),
     h('div.table-scroll', h('table.table.compact',
       h('thead', h('tr', h('th', 'Jalon'), h('th', 'Date'), h('th', 'Tendance visée'), h('th', 'Tendance réelle'), h('th', 'Statut'))),
-      h('tbody', ms.list.map((m) => h('tr', h('td', m.label), h('td', fmtDate.short(m.date)), h('td', `≤ ${fmtNum(m.target, 1)} kg`), h('td', m.actual !== null ? `${fmtNum(m.actual, 1)} kg` : '–'),
+      h('tbody', ms.list.map((m) => h('tr', h('td', m.label), h('td', fmtDate.short(m.date)), h('td', `${m.body === 'prise' ? '≥' : m.body === 'maintien' ? '≈' : '≤'} ${fmtNum(m.target, 1)} kg`), h('td', m.actual !== null ? `${fmtNum(m.actual, 1)} kg` : '–'),
         h('td', !m.done ? h('span.small.muted', 'À venir') : m.actual === null ? h('span.small.muted', 'Pas de pesée') : h('span.pill.' + (m.reached ? 'st-reussie' : 'st-partielle'), m.reached ? 'Atteint' : 'Pas encore')))))))));
 
   // ---- photos
@@ -150,7 +150,7 @@ export function render(root) {
 }
 
 function kpi(label, value, unit, sub, delta) {
-  return h('div.kpi', h('div.stat-label', label), h('div.stat-value', value !== null && value !== undefined ? fmtNum(value, 1) : '–', h('span.u', unit)), h('div.stat-delta' + (delta < 0 ? '.delta-good' : ''), sub));
+  return h('div.kpi', h('div.stat-label', label), h('div.stat-value', value !== null && value !== undefined ? fmtNum(value, 1) : '–', h('span.u', unit)), h('div.stat-delta' + (label.startsWith('Poids') ? (weightDeltaGood(delta) === true ? '.delta-good' : weightDeltaGood(delta) === false ? '.delta-bad' : '') : label.startsWith('Masse maigre') ? (delta > 0 ? '.delta-good' : '') : delta < 0 ? '.delta-good' : ''), sub));
 }
 
 function entryCard(ctx) {

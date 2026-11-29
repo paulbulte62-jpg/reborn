@@ -78,7 +78,7 @@ export function render(root) {
   root.appendChild(h('div.section-title', h('h2', 'Objectifs intermédiaires')));
   root.appendChild(h('div.grid.cols-3', ms.list.map((m) => h('section.card.tight',
     h('div.row.between', h('b', m.label), h('span.small.muted', fmtDate.short(m.date))),
-    h('div.metric-line.mt-8', h('span.k', 'Tendance de poids visée'), h('span.v', `≤ ${fmtNum(m.target, 1)} kg`)),
+    h('div.metric-line.mt-8', h('span.k', 'Tendance de poids visée'), h('span.v', `${m.body === 'prise' ? '≥' : m.body === 'maintien' ? '≈' : '≤'} ${fmtNum(m.target, 1)} kg`)),
     h('div.metric-line', h('span.k', 'Tendance réelle'), h('span.v', m.actual !== null ? `${fmtNum(m.actual, 1)} kg` : '–')),
     h('div.metric-line', h('span.k', 'Régularité du bloc (objectif 80 %)'), h('span.v', m.regularity !== null ? `${m.regularity} %` : '–')),
     h('div.mt-8', !m.done ? h('span.pill.st-future', 'À venir') : h('span.pill.' + (m.reached && (m.regularity ?? 0) >= 80 ? 'st-reussie' : 'st-partielle'), m.reached && (m.regularity ?? 0) >= 80 ? 'Atteint' : 'Partiellement atteint'))))));

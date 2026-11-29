@@ -20,7 +20,7 @@ export function render(root, params) {
   const tests = weekNums.filter((n) => WEEKS[n].testRun || WEEKS[n].type === 'test' || Object.values(RUNS[n] || {}).some((r) => r.isTest));
   const goalTxt = PROGRAM && PROGRAM.goal.type !== 'general' ? ` · objectif ${goalLabel(PROGRAM.goal).toLowerCase()} le ${fmtDate.medium(PROGRAM.goal.date)}` : '';
   const perWeek = [
-    PROGRAM?.lifts ? `${PROGRAM.lifts} musculation` : null,
+    PROGRAM?.lifts ? `${PROGRAM.lifts} ${PROGRAM.liftMode === 'renfo' ? 'renforcement' : 'musculation'}` : null,
     PROGRAM?.runs ? `${PROGRAM.runs} course${PROGRAM.runs > 1 ? 's' : ''}` : null,
     PROGRAM?.bikes ? `${PROGRAM.bikes} vélo` : null,
     PROGRAM?.swims ? `${PROGRAM.swims} natation` : null,
@@ -62,6 +62,7 @@ export function render(root, params) {
       h('div.card-head', h('h3', icon('bolt', 18), 'Règles de progression')),
       h('ul.cues',
         h('li', h('b', 'RPE et réserve : '), 'chaque série est prescrite avec un RPE (effort sur 10). RPE 7 = 3 répétitions en réserve. On ne va jamais à l’échec sur les mouvements principaux.'),
+        PROGRAM?.liftMode === 'renfo' ? h('li', h('b', 'Renforcement ciblé : '), 'séries longues (12-15) au début, puis 10-12, puis plus lourd (6-8) quand l’objectif approche. Ajoute de la charge (haltère, lest) quand toutes les séries sont faciles au RPE prévu. La pliométrie se fait frais, en qualité, jamais jusqu’à la fatigue.') : null,
         h('li', h('b', 'Double progression : '), 'dans une fourchette (ex. 8-12), augmente d’abord les répétitions. Quand toutes les séries atteignent le haut de la fourchette au RPE prévu, ajoute la plus petite charge possible.'),
         h('li', h('b', 'Suggestions automatiques : '), 'l’application calcule une charge à partir de ta meilleure série de la dernière séance (formule d’Epley ajustée au RPE), plafonnée à +7,5 %.'),
         h('li', h('b', 'Récupération planifiée : '), '3 semaines de charge puis 1 semaine allégée (−10 % de charge, moitié moins de séries). C’est là que le corps assimile le travail.'),
@@ -96,7 +97,7 @@ function weekDetail(n, ctx) {
   const bikeKinds = ['BE', 'BQ', 'BE2', 'BQ2', 'BE3', 'BL', 'BRACE'].filter((k) => runs[k]);
   const swimKinds = ['NE', 'NQ', 'NE2', 'NQ2', 'NE3', 'NL', 'NRACE'].filter((k) => runs[k]);
   const usedLift = Object.values(TEMPLATE).some((t) => t?.lift);
-  const roles = ['main', 'sec', 'acc', 'core'];
+  const roles = PROGRAM?.liftMode === 'renfo' ? ['renfo', 'plyo', 'core'] : ['main', 'sec', 'acc', 'core'];
   return h('section.card.mt-12',
     h('div.card-head',
       h('div', h('h3', `Semaine ${n} · ${w.title}`), h('div.sub', `${fmtDate.medium(s.dates[0])} → ${fmtDate.medium(s.dates[s.dates.length - 1])} · Bloc ${w.bloc} ${BLOCS[w.bloc].name}`)),
@@ -104,7 +105,7 @@ function weekDetail(n, ctx) {
     h('p.text2', w.note),
     h('div.grid.cols-2.mt-12',
       usedLift ? h('div',
-        h('h4', 'Musculation : séries × répétitions'),
+        h('h4', PROGRAM?.liftMode === 'renfo' ? 'Renforcement : séries × répétitions' : 'Musculation : séries × répétitions'),
         h('table.table.compact.mt-8', h('tbody', roles.map((r) => h('tr', h('td', ROLE_LABEL[r]), h('td', prescription(n, r).map((g) => `${g.sets} × ${g.reps}${g.rpe !== '—' ? ` @ RPE ${g.rpe}` : ''}${g.label ? ` (${g.label})` : ''}`).join(' + ')), h('td.small.muted', ROLE_REST[r].text)))))) : null,
       runKinds.length || bikeKinds.length || swimKinds.length ? h('div',
         runKinds.length ? [h('h4', 'Course à pied'), h('div.mt-8', runKinds.map((k) => runRow(k, 'run')))] : null,

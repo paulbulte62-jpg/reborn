@@ -6,7 +6,7 @@
 // 29 novembre 2026) est conservé tel quel quand la configuration correspond.
 
 import { addDays, diffDays, weekday, parseISO } from './util.js';
-import { SESSIONS } from './exercises.js';
+import { SESSIONS, RENFO_SPLITS } from './exercises.js';
 import { bikeEndurance, bikeQuality, bikeLong, swimEndurance, swimQuality, swimLong, trailQuality, scheduleMulti } from './multisport.js';
 
 // ------------------------------------------------------------------ état courant (liaisons vivantes)
@@ -275,7 +275,7 @@ const HOLIDAYS = {
   '12-24': 'Réveillon de Noël', '12-25': 'Noël', '12-31': 'Saint-Sylvestre', '01-01': 'Jour de l’an',
 };
 
-const LEG_KEYS = new Set(['LA', 'LB', 'FA', 'FB', 'FC']);
+const LEG_KEYS = new Set(['LA', 'LB', 'FA', 'FB', 'FC', 'RC', 'RD', 'RT', 'RU', 'RV', 'RW', 'RX', 'RS', 'RR']);
 const HARD_RUNS = new Set(['Q', 'Q2', 'SL', 'RACE']);
 
 // Plan d'une journée, en tenant compte des séances déplacées (settings.overrides).
@@ -394,10 +394,45 @@ export function monthsOfProgram() {
 
 // ================================================================== configuration
 export const DEFAULT_PROGRAM = {
-  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3, bikes: 0, swims: 0,
+  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3, bikes: 0, swims: 0, body: 'perte', liftMode: 'complet',
   liftLevel: 'intermediaire', runLevel: 'intermediaire', bikeLevel: 'intermediaire', swimLevel: 'intermediaire',
   goal: { type: 'general', date: null, targetTime: null, distanceKm: null, elevation: null, meters: null, format: null },
 };
+
+// Objectif physique (poids) et type de musculation
+export const BODY_GOALS = {
+  perte: { label: 'Perdre du poids', short: 'Perte de poids', desc: 'Perdre de la graisse en gardant ton muscle : léger déficit calorique, musculation pour préserver la masse musculaire, cardio pour la dépense et la santé.' },
+  maintien: { label: 'Maintenir mon poids et ma santé', short: 'Maintien & santé', desc: 'Garder ton poids, améliorer ta forme, ton cœur et ta force : calories à l’équilibre, mélange de cardio et de musculation.' },
+  prise: { label: 'Prendre un peu de masse musculaire', short: 'Prise de masse', desc: 'Gagner du muscle sans prendre trop de gras : léger surplus calorique, priorité à la musculation, cardio léger pour la santé.' },
+};
+export const LIFT_MODES = {
+  complet: { label: 'Programme de musculation complet', short: 'Musculation complète' },
+  renfo: { label: 'Renforcement musculaire ciblé', short: 'Renforcement ciblé' },
+};
+// Séances recommandées selon les objectifs (repères affichés et valeurs par défaut)
+export function recommendedSessions(body, goalType) {
+  const sport = GOALS[goalType]?.sport || null;
+  if (!sport) {
+    return {
+      perte: { lifts: 3, liftMode: 'complet', cardio: 3, text: 'Pour perdre du poids : 3 séances de musculation pour garder ton muscle et 2 à 3 séances de cardio.' },
+      maintien: { lifts: 2, liftMode: 'complet', cardio: 2, text: 'Pour ta santé : 2 séances de musculation et 2 à 3 séances de cardio par semaine (les repères de l’OMS : 150 min d’activité modérée et 2 séances de renforcement).' },
+      prise: { lifts: 4, liftMode: 'complet', cardio: 1, text: 'Pour prendre du muscle : 3 à 4 séances de musculation et 1 à 2 séances de cardio léger pour le cœur, sans freiner la prise de masse.' },
+    }[body || 'perte'];
+  }
+  const base = { run: { runs: goalType === 'semi' || goalType === 'marathon' || goalType === 'trail' ? 4 : 3 }, bike: { bikes: 3 }, swim: { swims: 3 }, tri: { swims: 3, bikes: 3, runs: 3 } }[sport];
+  return { ...base, lifts: body === 'prise' ? 3 : 2, liftMode: body === 'prise' ? 'complet' : 'renfo', text: body === 'prise' ? 'Avec ta prise de masse, garde un programme de musculation complet (3 séances), en plus de ta préparation.' : '2 séances de renforcement ciblé par semaine suffisent pour prévenir les blessures et progresser dans ton sport.' };
+}
+// Focus du renforcement ciblé selon l'objectif sportif
+export function renfoFocus(cfg) {
+  const t = cfg?.goal?.type;
+  if (t === 'trail') return 'trail';
+  const sp = GOALS[t]?.sport;
+  if (sp === 'run') return 'run';
+  if (sp === 'bike') return 'bike';
+  if (sp === 'swim') return 'swim';
+  if (sp === 'tri') return 'tri';
+  return 'sante';
+}
 
 export const LEVELS = {
   debutant: { label: 'Débutant' },
@@ -434,7 +469,7 @@ export const TRI_FORMATS = {
 export const LEVEL_VDOT = { debutant: 30, intermediaire: 38, confirme: 46 };
 
 export const GOALS = {
-  general: { label: 'Aucun objectif précis (forme, transformation)', short: 'Forme générale', taper: 0, minWeeks: [6, 6, 6], slPeak: [60, 80, 95], efPeak: [40, 50, 60] },
+  general: { label: 'Aucun objectif sportif (forme, santé)', short: 'Sans objectif sportif', taper: 0, minWeeks: [6, 6, 6], slPeak: [60, 80, 95], efPeak: [40, 50, 60] },
   '5k': { label: 'Courir un 5 km', short: '5 km', km: 5, taper: 1, minWeeks: [8, 6, 6], slPeak: [50, 65, 75], efPeak: [40, 50, 55] },
   '10k': { label: 'Courir un 10 km', short: '10 km', km: 10, taper: 1, minWeeks: [10, 8, 8], slPeak: [65, 80, 95], efPeak: [40, 50, 60] },
   semi: { label: 'Courir un semi-marathon', short: 'Semi-marathon', km: 21.0975, taper: 2, minWeeks: [14, 12, 10], slPeak: [100, 115, 125], efPeak: [45, 55, 65] },
@@ -460,7 +495,7 @@ function goalMinWeeks(cfg, li) {
   return GOALS[t].minWeeks[li];
 }
 export function goalLabel(g) {
-  if (!g || g.type === 'general') return 'Forme générale / transformation';
+  if (!g || g.type === 'general') return 'Sans objectif sportif';
   const G = GOALS[g.type];
   if (g.type === 'trail') return `Trail ${g.distanceKm || '?'} km${g.elevation ? ` (${g.elevation} m D+)` : ''}`;
   if (g.type === 'velo') return `Cyclosportive ${g.distanceKm || '?'} km${g.elevation ? ` (${g.elevation} m D+)` : ''}`;
@@ -484,6 +519,9 @@ export function normalizeProgram(p) {
   if (!LEVELS[out.bikeLevel]) out.bikeLevel = 'intermediaire';
   if (!LEVELS[out.swimLevel]) out.swimLevel = 'intermediaire';
   if (out.goal.type === 'triathlon' && !TRI_FORMATS[out.goal.format]) out.goal.format = 'M';
+  if (!BODY_GOALS[out.body]) out.body = 'perte';
+  if (!LIFT_MODES[out.liftMode]) out.liftMode = 'complet';
+  if (out.liftMode === 'renfo') out.lifts = Math.min(3, out.lifts);
   if (out.goal.type === 'trail' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 25;
   if (out.goal.type === 'velo' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 100;
   if (out.goal.type === 'natation' && !(out.goal.meters > 0)) out.goal.meters = 1500;
@@ -526,6 +564,12 @@ export function programWarnings(p) {
       }
     }
   }
+  const endurance = cfg.runs + cfg.bikes + cfg.swims;
+  if (cfg.body === 'perte' && cfg.lifts === 0) out.push({ level: 'warn', text: 'Pour perdre du poids sans perdre de muscle, garde au moins 2 séances de musculation ou de renforcement par semaine.' });
+  if (cfg.body === 'prise' && (cfg.lifts < 3 || cfg.liftMode === 'renfo')) out.push({ level: 'warn', text: 'Pour prendre du muscle, un programme de musculation complet d’au moins 3 séances par semaine est nécessaire.' });
+  if (cfg.body === 'prise' && endurance > 4) out.push({ level: 'warn', text: `${endurance} séances d’endurance par semaine freinent la prise de masse : mange suffisamment (le surplus calorique est calculé pour toi).` });
+  if (cfg.body === 'maintien' && endurance === 0) out.push({ level: 'warn', text: 'Pour ta santé, ajoute au moins 2 séances de cardio (course, vélo ou natation) : c’est ce qui protège le cœur.' });
+  if (cfg.goal.type !== 'general' && cfg.liftMode === 'complet' && cfg.lifts >= 4) out.push({ level: 'warn', text: `Avec un objectif ${goalLabel(cfg.goal).toLowerCase()}, 2 à 3 séances de musculation suffisent : au-delà, la fatigue des jambes freine ta préparation.` });
   if (cfg.runLevel === 'debutant' && cfg.runs > 4) out.push({ level: 'warn', text: 'Pour un coureur débutant, 3 à 4 sorties par semaine suffisent : au-delà, le risque de blessure (tendons, périostite) augmente.' });
   if (total > 10) out.push({ level: 'warn', text: `${total} séances par semaine, c’est très exigeant : plusieurs journées doubles et peu de récupération.` });
   if (total > 14) out.push({ level: 'error', text: 'Au-delà de 14 séances par semaine, le programme ne peut pas être réparti raisonnablement.' });
@@ -535,7 +579,8 @@ export function programWarnings(p) {
 
 function isClassic(cfg) {
   return cfg.start === DEFAULT_PROGRAM.start && cfg.weeks === 18 && cfg.lifts === 5 && cfg.runs === 3 && cfg.bikes === 0 && cfg.swims === 0
-    && cfg.goal.type === 'general' && cfg.liftLevel === 'intermediaire' && cfg.runLevel === 'intermediaire';
+    && cfg.goal.type === 'general' && cfg.liftLevel === 'intermediaire' && cfg.runLevel === 'intermediaire'
+    && cfg.body === 'perte' && cfg.liftMode === 'complet';
 }
 
 let configKey = null;
@@ -629,15 +674,42 @@ const RUN_KINDS = {
 const PHASE_WEEKS = { adapt: [1, 2, 3, 4], hyp: [5, 6, 7, 8], force: [9, 10, 11, 16], inten: [13, 14, 15, 16] };
 const PHASE_NAMES = { adapt: 'Adaptation', hyp: 'Hypertrophie', force: 'Force', inten: 'Intensification' };
 const RUN_PHASE_NAMES = { base: 'Base aérobie', build: 'Développement', specific: 'Spécifique' };
+const RENFO_PHASE_NAMES = { base: 'Mise en route', build: 'Progression', specific: 'Consolidation' };
+const RENFO_GOALS = {
+  base: 'Apprendre les mouvements : 2 séries de 12 à 15 répétitions, technique parfaite.',
+  build: '3 séries de 10 à 12 répétitions, charges en hausse progressive.',
+  specific: 'Plus de force : 3 séries de 6 à 8 répétitions et un peu de pliométrie.',
+};
+const ALT_NOTES = {
+  base: 'Base : beaucoup d’endurance facile, un peu de vitesse relâchée.',
+  build: 'Développement : séances de qualité plus soutenues, séance longue en hausse.',
+  specific: 'Spécifique : séances proches de ton objectif, séance longue au plus haut.',
+};
+const RENFO_NOTES = {
+  base: 'Renforcement en séries longues (12 à 15 répétitions) pour préparer tendons et articulations.',
+  build: 'Renforcement : 3 séries de 10 à 12 répétitions, augmente la charge quand c’est facile.',
+  specific: 'Renforcement plus lourd (6 à 8 répétitions) et pliométrie pour la réactivité.',
+};
+// Prescriptions du renforcement ciblé (rôles renfo, plyo et gainage)
+function renfoPresc(type, ph, complete) {
+  let out;
+  if (type === 'deload' || type === 'test' || type === 'taper') out = { renfo: [g(2, '10', '6')], plyo: [g(2, '8', '—')], rcore: [g(2, '30 s', '—')] };
+  else if (type === 'race') out = { renfo: [g(2, '8', '6')], plyo: [g(1, '8', '—')], rcore: [g(2, '30 s', '—')] };
+  else if (ph === 'base') out = { renfo: [g(2, '12-15', '6-7')], plyo: [g(2, '10', '—')], rcore: [g(2, '30-40 s', '—')] };
+  else if (ph === 'build') out = { renfo: [g(3, '10-12', '7')], plyo: [g(3, '10', '—')], rcore: [g(3, '40 s', '—')] };
+  else out = { renfo: [g(3, '6-8', '7-8')], plyo: [g(3, '8', '—')], rcore: [g(3, '45 s', '—')] };
+  const { rcore, ...rest } = out;
+  return complete ? rest : { ...rest, core: rcore };
+}
 const BLOC_COLORS = ['var(--c-blue)', 'var(--c-aqua)', 'var(--c-orange)', 'var(--c-magenta)', 'var(--c-violet)', 'var(--c-yellow)'];
 const BLOC_GOALS = {
   adapt: 'Apprendre les mouvements, habituer tendons et articulations, installer la routine. Charges volontairement confortables.',
   hyp: 'Volume progressif (8-12 répétitions) pour construire du muscle. Progression en double : répétitions puis charge.',
   force: 'Charges plus lourdes sur les mouvements principaux (4-6 répétitions), repos plus longs.',
   inten: 'Séries lourdes suivies de séries de retour : intensité élevée, volume contrôlé.',
-  base: 'Construire l’endurance de base : beaucoup de course facile, un peu de vitesse relâchée.',
-  build: 'Développer le seuil et la VMA, allonger progressivement la sortie longue.',
-  specific: 'Séances spécifiques à l’objectif et sorties longues au plus haut.',
+  base: 'Construire l’endurance de base : beaucoup de volume facile, un peu de vitesse relâchée.',
+  build: 'Développer le seuil et la puissance, allonger progressivement la séance longue.',
+  specific: 'Séances spécifiques à l’objectif et séances longues au plus haut.',
   taper: 'Affûtage : volume en baisse, intensité maintenue, pour arriver frais le jour J.',
   final: 'Dernière semaine chargée puis tests finaux.',
 };
@@ -662,9 +734,18 @@ function adjustLift(lift, level, type) {
   return out;
 }
 
-function liftPhases(level, blocsCount) {
-  const seq = level === 'debutant' ? ['adapt', 'hyp', 'hyp', 'force', 'inten'] : level === 'confirme' ? ['hyp', 'force', 'inten'] : ['adapt', 'hyp', 'force', 'inten'];
-  const cycle = ['hyp', 'force', 'inten'];
+function liftPhases(level, blocsCount, focus = null) {
+  let seq = level === 'debutant' ? ['adapt', 'hyp', 'hyp', 'force', 'inten'] : level === 'confirme' ? ['hyp', 'force', 'inten'] : ['adapt', 'hyp', 'force', 'inten'];
+  let cycle = ['hyp', 'force', 'inten'];
+  if (focus === 'masse') {
+    // prise de masse : priorité au volume (hypertrophie)
+    seq = level === 'debutant' ? ['adapt', 'hyp', 'hyp', 'force', 'hyp'] : level === 'confirme' ? ['hyp', 'hyp', 'force', 'inten'] : ['adapt', 'hyp', 'hyp', 'force'];
+    cycle = ['hyp', 'force', 'hyp', 'inten'];
+  } else if (focus === 'endurance') {
+    // sport d'endurance : la force (charges lourdes, peu de répétitions) améliore l'économie sans prise de poids
+    seq = level === 'debutant' ? ['adapt', 'hyp', 'force', 'force'] : level === 'confirme' ? ['force', 'hyp', 'force'] : ['adapt', 'force', 'hyp', 'force'];
+    cycle = ['force', 'hyp', 'force'];
+  }
   const out = [];
   for (let b = 0; b < blocsCount; b++) out.push(b < seq.length ? seq[b] : cycle[(b - seq.length) % 3]);
   return out;
@@ -782,6 +863,9 @@ function generate(cfg, race) {
     if (goal === 'trail') { const km = cfg.goal.distanceKm || 25; return { sl: km <= 20 ? [90, 105, 120] : km <= 45 ? [150, 180, 210] : [180, 225, 270], ef: [45, 55, 65] }; }
     if (tri) { const idx = ['S', 'M', 'L', 'XL'].indexOf(cfg.goal.format || 'M'); return { sl: [[50, 60, 70], [65, 75, 90], [90, 105, 120], [120, 150, 165]][idx], ef: [40, 45, 50] }; }
     const GG = GOALS[runGoal];
+    // sans objectif sportif : cardio plus court en prise de masse, modéré en maintien
+    if (runGoal === 'general' && cfg.body === 'prise') return { sl: [40, 50, 60], ef: [30, 35, 40] };
+    if (runGoal === 'general' && cfg.body === 'maintien') return { sl: [50, 65, 75], ef: [35, 45, 50] };
     return { sl: GG.slPeak, ef: GG.efPeak };
   })();
   // ---- types de semaines
@@ -802,7 +886,11 @@ function generate(cfg, race) {
   }
   // ---- phases musculation (blocs de 4 semaines)
   const blocsCount = Math.ceil(N / 4);
-  const lphases = liftPhases(cfg.liftLevel, blocsCount);
+  const lphases = liftPhases(cfg.liftLevel, blocsCount, cfg.body === 'prise' ? 'masse' : cfg.goal.type !== 'general' && race ? 'endurance' : null);
+  const complete = cfg.lifts > 0 && cfg.liftMode !== 'renfo';
+  const enduranceCount = cfg.runs + cfg.bikes + cfg.swims;
+  const altName = (n) => (enduranceCount ? RUN_PHASE_NAMES : RENFO_PHASE_NAMES)[runPhaseOf(n)];
+  const altGoal = (n) => (enduranceCount ? BLOC_GOALS : RENFO_GOALS)[runPhaseOf(n)];
   const weeks = {};
   const blocs = {};
   const runPhaseOf = (n) => {
@@ -830,20 +918,24 @@ function generate(cfg, race) {
       classicWeek = cfg.liftLevel === 'confirme' && n === 1 ? 2 : PHASE_WEEKS[phase][Math.min(wib, 3) - 1];
       title = `${PHASE_NAMES[phase]} · ${['entrée', 'progression', 'surcharge'][Math.min(wib, 3) - 1]}`;
       note = phase === 'adapt' ? GENERIC_NOTES.adapt[Math.min(wib, 3) - 1] : CLASSIC_WEEKS[classicWeek].note.replace('si la semaine 9 était', 'si la semaine précédente était').replace('calées sur tes tests de la semaine 12', 'calées sur tes dernières séances');
+      if (!complete) {
+        const ph = runPhaseOf(n);
+        note = [enduranceCount ? ALT_NOTES[ph] : null, cfg.lifts ? RENFO_NOTES[ph] : null].filter(Boolean).join(' ') || ALT_NOTES[ph];
+      }
     }
-    if (cfg.lifts === 0) title = title.replace(/^(Adaptation|Hypertrophie|Force|Intensification)/, RUN_PHASE_NAMES[runPhaseOf(n)]);
+    if (!complete) title = title.replace(/^(Adaptation|Hypertrophie|Force|Intensification)/, altName(n));
     // bloc : un par phase de 4 semaines, plus un bloc final (affûtage ou pic & bilan)
-    const blocKey = type === 'race' || type === 'taper' ? 'taper' : (!race && n >= N - 1 && N >= 8 && type !== 'deload') ? 'final' : `b${b}`;
+    const blocKey = type === 'race' || type === 'taper' ? 'taper' : (!race && n >= N - 1 && N >= 8 && type !== 'deload') ? 'final' : complete ? `b${b}` : `p-${runPhaseOf(n)}`;
     if (blocKey !== currentBlocKey) {
       blocIdx += 1;
       currentBlocKey = blocKey;
-      const name = blocKey === 'taper' ? (GOALS[cfg.goal.type]?.sport === 'run' ? 'Affûtage & course' : 'Affûtage & jour J') : blocKey === 'final' ? 'Pic & bilan' : (cfg.lifts > 0 ? PHASE_NAMES[phase] : RUN_PHASE_NAMES[runPhaseOf(n)]);
-      const goalTxt = blocKey === 'taper' ? BLOC_GOALS.taper : blocKey === 'final' ? BLOC_GOALS.final : (cfg.lifts > 0 ? BLOC_GOALS[phase] : BLOC_GOALS[runPhaseOf(n)]);
+      const name = blocKey === 'taper' ? (GOALS[cfg.goal.type]?.sport === 'run' ? 'Affûtage & course' : 'Affûtage & jour J') : blocKey === 'final' ? 'Pic & bilan' : (complete ? PHASE_NAMES[phase] : altName(n));
+      const goalTxt = blocKey === 'taper' ? BLOC_GOALS.taper : blocKey === 'final' ? BLOC_GOALS.final : (complete ? BLOC_GOALS[phase] : altGoal(n));
       blocs[blocIdx] = { name, weeks: [n, n], color: BLOC_COLORS[(blocIdx - 1) % BLOC_COLORS.length], goal: goalTxt };
     } else blocs[blocIdx].weeks[1] = n;
     weeks[n] = {
       bloc: blocIdx, type: type === 'peak' ? 'build' : type, title, note,
-      lift: adjustLift(CLASSIC_WEEKS[classicWeek].lift, cfg.liftLevel, type === 'peak' ? 'peak' : type),
+      lift: { ...adjustLift(CLASSIC_WEEKS[classicWeek].lift, cfg.liftLevel, type === 'peak' ? 'peak' : type), ...renfoPresc(type, runPhaseOf(n), complete) },
       testRun, runPhase: runPhaseOf(n),
     };
   }
@@ -937,6 +1029,7 @@ function generate(cfg, race) {
     const bikeGoal = goal === 'velo' ? 'velo' : tri ? 'triathlon' : 'general';
     let blPeak = [90, 120, 150][li];
     if (goal === 'velo') { const dur = ((cfg.goal.distanceKm || 100) / [22, 26, 30][li]) * 60; blPeak = Math.max(blPeak, Math.min(300, r5(dur * 0.8))); }
+    if (!race && cfg.body === 'prise') blPeak = [60, 75, 90][li];
     if (tri) blPeak = [[60, 75, 90], [90, 120, 150], [180, 210, 240], [240, 300, 330]][['S', 'M', 'L', 'XL'].indexOf(cfg.goal.format || 'M')][li];
     const blStart = [45, 60, 90][li], beStart = [40, 50, 60][li], bePeak = [60, 75, 90][li];
     const buildWeeks = []; for (let n = 1; n <= N; n++) if (types[n].type === 'build' || types[n].type === 'peak') buildWeeks.push(n);
@@ -1025,7 +1118,7 @@ function generate(cfg, race) {
   }
 
   // ---- semaine type
-  const liftKeys = LIFT_SPLITS[cfg.lifts];
+  const liftKeys = cfg.liftMode === 'renfo' && cfg.lifts > 0 ? RENFO_SPLITS[renfoFocus(cfg)][Math.min(3, cfg.lifts) - 1] : LIFT_SPLITS[cfg.lifts];
   let template;
   if (cfg.bikes || cfg.swims) {
     const sessions = [
@@ -1044,6 +1137,8 @@ function generate(cfg, race) {
     cfg.lifts + cfg.runs + cfg.bikes + cfg.swims <= 7 ? 'Au moins un jour de repos complet par semaine.' : 'Avec autant de séances, certaines journées sont doubles : fais d’abord la séance la plus importante (qualité ou sortie longue), ou sépare-les d’au moins 6 h.',
     cfg.swims ? 'La natation sollicite peu les jambes : elle peut se placer un jour de musculation ou de récupération.' : null,
     tri ? 'Le week-end, la sortie longue vélo est souvent suivie d’un court enchaînement en course à pied, pour habituer les jambes à la transition.' : null,
+    cfg.liftMode === 'renfo' && cfg.lifts ? `Renforcement ciblé ${({ run: 'coureur', trail: 'trail', bike: 'cycliste', swim: 'nageur', tri: 'triathlète', sante: 'santé' })[renfoFocus(cfg)]} : séances de 30 à 45 min, placées loin des séances dures quand c’est possible, ou le même jour après une séance facile.` : null,
+    cfg.body === 'prise' ? 'Prise de masse : la musculation reste la priorité de la semaine, le cardio est volontairement modéré.' : cfg.body === 'maintien' ? 'Maintien et santé : un équilibre entre cardio (cœur, endurance) et musculation (force, os, posture).' : 'Perte de poids : la musculation préserve ton muscle pendant le déficit, le cardio et les pas augmentent la dépense.',
     'Une semaine allégée toutes les 4 semaines (−10 % de charge, moins de volume).',
     race ? `Affûtage de ${taper} semaine${taper > 1 ? 's' : ''} avant l’objectif, sans séance de jambes lourde les 3 derniers jours.` : 'Tests chrono réguliers pour recalculer tes allures, tests de force en fin de programme.',
   ].filter(Boolean);
