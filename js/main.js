@@ -5,7 +5,7 @@ import { todayISO, fmtDate, fmtNum } from './util.js';
 import { inProgram, START, END, configureProgram } from './program.js';
 import { setRenderer, requestRender } from './bus.js';
 import { IS_LOCAL } from './config.js';
-import { programForm } from './views/programsetup.js';
+import { programForm, applyFormRefs } from './views/programsetup.js';
 
 import * as Dashboard from './views/dashboard.js';
 import * as Calendar from './views/calendar.js';
@@ -36,10 +36,10 @@ const ROUTES = [
   { re: /^\/jour\/(\d{4}-\d{2}-\d{2})$/, nav: 'calendrier', view: Day, title: 'Journée', params: ['date'] },
   { re: /^\/entrainements(?:\/(\d+))?$/, nav: 'entrainements', view: Training, title: 'Entraînements', params: ['week'] },
   { re: /^\/seance\/(\d{4}-\d{2}-\d{2})\/([A-Z]{2})$/, nav: 'entrainements', view: Workout, title: 'Séance', params: ['date', 'key'] },
-  { re: /^\/course\/(\d{4}-\d{2}-\d{2})(?:\/([\w-]+))?$/, nav: 'performances', view: RunView, title: 'Course', params: ['date', 'id'] },
+  { re: /^\/course\/(\d{4}-\d{2}-\d{2})(?:\/([\w-]+))?$/, nav: 'performances', view: RunView, title: 'Activité', params: ['date', 'id'] },
   { re: /^\/nutrition(?:\/(\d{4}-\d{2}-\d{2}))?$/, nav: 'nutrition', view: Nutrition, title: 'Nutrition', params: ['date'] },
   { re: /^\/evolution$/, nav: 'evolution', view: Body, title: 'Évolution physique' },
-  { re: /^\/performances(?:\/(muscu|course))?(?:\/([\w]+))?$/, nav: 'performances', view: Perf, title: 'Performances', params: ['tab', 'ex'] },
+  { re: /^\/performances(?:\/(muscu|course|velo|natation))?(?:\/([\w]+))?$/, nav: 'performances', view: Perf, title: 'Performances', params: ['tab', 'ex'] },
   { re: /^\/stats$/, nav: 'stats', view: Stats, title: 'Statistiques' },
   { re: /^\/parametres$/, nav: 'parametres', view: Settings, title: 'Paramètres' },
 ];
@@ -81,7 +81,7 @@ function renderProgramStep() {
       updateSettings((s) => {
         s.program = v.program;
         s.overrides = {};
-        if (v.ref) { s.running.refDist = v.ref.dist; s.running.refTime = v.ref.time; s.running.refDate = todayISO(); }
+        applyFormRefs(s, v, todayISO());
         s.meta = { ...(s.meta || {}) };
         delete s.meta.onboarding;
       });

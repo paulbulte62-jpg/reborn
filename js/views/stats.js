@@ -2,7 +2,7 @@ import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, barChart } from '../charts.js';
 import { buildCtx, globalStats, weekSummary, weeklyReview, badges, milestones, STATUS_LABEL, programDates, dayStatus } from '../stats.js';
-import { WEEKS, WEEKS_COUNT, WEEK1, BLOCS, START, END, weekDates, weekOf, weekEnd, inProgram } from '../program.js';
+import { WEEKS, WEEKS_COUNT, WEEK1, BLOCS, START, END, weekDates, weekOf, weekEnd, inProgram, PROGRAM } from '../program.js';
 import { fmtDate, fmtNum, fmtSigned, weekday, addDays } from '../util.js';
 
 export function render(root) {
@@ -14,7 +14,12 @@ export function render(root) {
     kpi('Régularité globale', g.regularity !== null ? `${g.regularity}` : '–', '%', `${g.counted.length} journée(s) comptabilisée(s)`),
     kpi('Journées', `${g.reussies}`, 'réussies', `${g.partielles} partielles · ${g.nonRealisees} non réalisées`),
     kpi('Série en cours', `${g.streak}`, g.streak > 1 ? 'jours' : 'jour', `Record : ${g.bestStreak} jours`),
-    kpi('Séances réalisées', `${g.liftsDone + g.runsDone}`, `/ ${g.liftsPlanned + g.runsPlanned}`, `Muscu ${g.liftsDone}/${g.liftsPlanned} · Course ${g.runsDone}/${g.runsPlanned}`)));
+    kpi('Séances réalisées', `${g.liftsDone + g.cardioDone}`, `/ ${g.liftsPlanned + g.cardioPlanned}`, [
+      PROGRAM?.lifts || g.liftsPlanned ? `Muscu ${g.liftsDone}/${g.liftsPlanned}` : null,
+      PROGRAM?.runs || g.runsPlanned ? `Course ${g.runsDone}/${g.runsPlanned}` : null,
+      PROGRAM?.bikes || g.bikesPlanned ? `Vélo ${g.bikesDone}/${g.bikesPlanned}` : null,
+      PROGRAM?.swims || g.swimsPlanned ? `Natation ${g.swimsDone}/${g.swimsPlanned}` : null,
+    ].filter(Boolean).join(' · '))));
   root.appendChild(h('p.small.muted.mt-8', `Règles : une journée est réussie à partir de ${ctx.settings.status.success} % des tâches cochées, partielle à partir de ${ctx.settings.status.partial} %. Les journées passées comptent même sans validation ; aujourd’hui compte une fois validée. Seuils modifiables dans Paramètres.`));
 
   // régularité hebdo
@@ -40,14 +45,20 @@ export function render(root) {
 
   // tableau hebdo
   root.appendChild(h('div.section-title', h('h2', 'Tableau des semaines')));
+  const hasRun = !!PROGRAM?.runs || weeks.some((w) => w.runsPlanned || w.km);
+  const hasBike = !!PROGRAM?.bikes || weeks.some((w) => w.bikesPlanned || w.bikeKm);
+  const hasSwim = !!PROGRAM?.swims || weeks.some((w) => w.swimsPlanned || w.swimM);
   root.appendChild(h('section.card', h('div.table-scroll', h('table.table.compact',
-    h('thead', h('tr', ['Sem.', 'Régul.', 'R/P/N', 'Muscu', 'Course', 'Km', 'Volume', 'Pas moy.', 'kcal moy.', 'Prot. moy.', 'Sommeil', 'Δ poids'].map((x) => h('th', x)))),
+    h('thead', h('tr', ['Sem.', 'Régul.', 'R/P/N', 'Muscu', hasRun ? 'Course' : null, hasRun ? 'Km' : null, hasBike ? 'Vélo' : null, hasSwim ? 'Natation' : null, 'Volume', 'Pas moy.', 'kcal moy.', 'Prot. moy.', 'Sommeil', 'Δ poids'].filter(Boolean).map((x) => h('th', x)))),
     h('tbody', weeks.map((w) => h('tr.click' + (w.started ? '' : '.muted'), { onclick: () => { location.hash = '#/entrainements/' + w.n; } },
       h('td', h('b', 'S' + w.n), WEEKS[w.n].type === 'deload' ? h('span.small.muted', ' ↓') : WEEKS[w.n].type === 'test' ? h('span.small.muted', ' ★') : null),
       h('td', w.regularity !== null ? `${w.regularity} %` : '–'),
       h('td', w.countedDays ? `${w.reussies}/${w.partielles}/${w.nonRealisees}` : '–'),
-      h('td', `${w.liftsDone}/${w.liftsPlanned}`), h('td', `${w.runsDone}/${w.runsPlanned}`),
-      h('td', w.km ? fmtNum(w.km, 1) : '–'), h('td', w.volume ? `${fmtNum(w.volume / 1000, 1)} t` : '–'),
+      h('td', `${w.liftsDone}/${w.liftsPlanned}`), hasRun ? h('td', `${w.runsDone}/${w.runsPlanned}`) : null,
+      hasRun ? h('td', w.km ? fmtNum(w.km, 1) : '–') : null,
+      hasBike ? h('td', `${w.bikesDone}/${w.bikesPlanned}${w.bikeKm ? ` · ${fmtNum(w.bikeKm, 0)} km` : ''}`) : null,
+      hasSwim ? h('td', `${w.swimsDone}/${w.swimsPlanned}${w.swimM ? ` · ${fmtNum(w.swimM)} m` : ''}`) : null,
+      h('td', w.volume ? `${fmtNum(w.volume / 1000, 1)} t` : '–'),
       h('td', w.avgSteps !== null ? fmtNum(w.avgSteps) : '–'), h('td', w.avgKcal !== null ? fmtNum(w.avgKcal) : '–'), h('td', w.avgProtein !== null ? `${w.avgProtein} g` : '–'),
       h('td', w.avgSleep !== null ? `${fmtNum(w.avgSleep, 1)} h` : '–'), h('td', w.weightDelta !== null ? fmtSigned(w.weightDelta, 2) : '–')))))),
     h('p.small.muted.mt-8', 'R/P/N = journées réussies / partielles / non réalisées.')));
@@ -113,11 +124,13 @@ function reviewCard(n, ctx, open) {
   const { s, msgs } = weeklyReview(n, ctx);
   const det = h('details.card.mt-12' + (open ? '' : ''), { open: open || undefined },
     h('summary', h('div.row.between.wrap', h('div', h('b', `Semaine ${n} · ${WEEKS[n].title}`), h('div.small.muted', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[s.dates.length - 1])}${s.finished ? '' : ' · en cours'}`)),
-      h('div.row', s.regularity !== null ? h('span.num', `${s.regularity} %`) : null, h('span.small.muted', `${s.liftsDone + s.runsDone}/${s.liftsPlanned + s.runsPlanned} séances`)))),
+      h('div.row', s.regularity !== null ? h('span.num', `${s.regularity} %`) : null, h('span.small.muted', `${s.liftsDone + s.cardioDone}/${s.liftsPlanned + s.cardioPlanned} séances`)))),
     h('div.grid.cols-4.mt-12',
       mini('Régularité', s.regularity !== null ? `${s.regularity} %` : '–'),
-      mini('Musculation', `${s.liftsDone}/${s.liftsPlanned}`),
-      mini('Course', `${s.runsDone}/${s.runsPlanned} · ${fmtNum(s.km || 0, 1)} km`),
+      s.liftsPlanned || PROGRAM?.lifts ? mini('Musculation', `${s.liftsDone}/${s.liftsPlanned}`) : null,
+      s.runsPlanned || PROGRAM?.runs ? mini('Course', `${s.runsDone}/${s.runsPlanned} · ${fmtNum(s.km || 0, 1)} km`) : null,
+      s.bikesPlanned || PROGRAM?.bikes ? mini('Vélo', `${s.bikesDone}/${s.bikesPlanned} · ${fmtNum(s.bikeKm || 0, 0)} km`) : null,
+      s.swimsPlanned || PROGRAM?.swims ? mini('Natation', `${s.swimsDone}/${s.swimsPlanned} · ${fmtNum(s.swimM || 0)} m`) : null,
       mini('Poids (tendance)', s.weightDelta !== null ? fmtSigned(s.weightDelta, 2, 'kg') : '–'),
       mini('Pas moyens', s.avgSteps !== null ? fmtNum(s.avgSteps) : '–'),
       mini('Calories moyennes', s.avgKcal !== null ? `${fmtNum(s.avgKcal)} kcal` : '–'),

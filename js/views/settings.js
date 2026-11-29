@@ -2,11 +2,11 @@ import { state, updateSettings, serverInfo, importAll, resetAll, ingest, backupN
 import { h, icon, toast, numberInput, field, confirmDialog, modal } from '../ui.js';
 import { buildCtx, bodySnapshot } from '../stats.js';
 import { computeTargets, ACTIVITY_LEVELS, adaptiveTdee } from '../nutrition.js';
-import { ZONES, zonePaceText, zoneHrText, predictTime } from '../running.js';
+import { ZONES, zonePaceText, zoneHrText, predictTime, BIKE_ZONES, SWIM_ZONES, fmtPace100 } from '../running.js';
 import { EXERCISES } from '../exercises.js';
 import { allExerciseIds } from '../stats.js';
-import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT } from '../program.js';
-import { programForm } from './programsetup.js';
+import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT, goalLabel } from '../program.js';
+import { programForm, applyFormRefs } from './programsetup.js';
 import { fmtNum, fmtDuration, parseDuration, isISODate, round, fmtDate } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -67,11 +67,12 @@ export function render(root) {
         field('Journée réussie dès', numberInput({ value: s.status.success, unit: '%', inputmode: 'numeric', onChange: (v) => v && set((x) => { x.status.success = Math.min(100, Math.round(v)); }) })),
         field('Journée partielle dès', numberInput({ value: s.status.partial, unit: '%', inputmode: 'numeric', onChange: (v) => v !== null && set((x) => { x.status.partial = Math.min(x.status.success, Math.round(v)); }) })),
         field('Tolérance calories', numberInput({ value: s.nutrition.kcalTolerance, unit: '%', inputmode: 'numeric', onChange: (v) => v && set((x) => { x.nutrition.kcalTolerance = Math.round(v); }) }), 'Pour « objectifs respectés »')),
-      h('p.small.muted.mt-8', `Avec ${fmtNum(s.nutrition.deficit)} kcal de déficit par jour, la perte attendue est d’environ ${fmtNum(t.weeklyLoss, 2)} kg par semaine (${fmtNum(t.weeklyLossPct, 2)} % du poids), soit ${fmtNum(t.weeklyLoss * 18, 1)} kg sur 18 semaines. Au-delà de 1 % par semaine, le risque de perdre du muscle augmente.`)),
+      h('p.small.muted.mt-8', `Avec ${fmtNum(s.nutrition.deficit)} kcal de déficit par jour, la perte attendue est d’environ ${fmtNum(t.weeklyLoss, 2)} kg par semaine (${fmtNum(t.weeklyLossPct, 2)} % du poids), soit ${fmtNum(t.weeklyLoss * WEEKS_COUNT, 1)} kg sur ${WEEKS_COUNT} semaines. Au-delà de 1 % par semaine, le risque de perdre du muscle augmente.`)),
   ));
 
   // ---------------------------------------------------------------- course
   root.appendChild(runningCard(ctx));
+  if (PROGRAM?.bikes || PROGRAM?.swims || s.bike?.ftp || s.swim?.css) root.appendChild(bikeSwimCard(ctx));
 
   // ---------------------------------------------------------------- substitutions
   const ids = allExerciseIds();
@@ -91,7 +92,7 @@ export function render(root) {
 
 function programCard(ctx) {
   const p = PROGRAM;
-  const goal = p.goal.type !== 'general' ? `${GOALS[p.goal.type].short} le ${fmtDate.medium(p.goal.date)}${p.goal.targetTime ? ` (objectif ${fmtDuration(p.goal.targetTime)})` : ''}` : 'Forme générale / transformation';
+  const goal = p.goal.type !== 'general' ? `${goalLabel(p.goal)} le ${fmtDate.medium(p.goal.date)}${p.goal.targetTime ? ` (objectif ${fmtDuration(p.goal.targetTime)})` : ''}` : goalLabel(p.goal);
   const open = () => {
     const form = programForm(ctx.settings);
     modal({
@@ -104,7 +105,7 @@ function programCard(ctx) {
         updateSettings((s) => {
           s.program = v.program;
           s.overrides = {};
-          if (v.ref) { s.running.refDist = v.ref.dist; s.running.refTime = v.ref.time; if (!s.running.refDate) s.running.refDate = ctx.today; }
+          applyFormRefs(s, v, ctx.today);
         });
         toast('Programme mis à jour');
         requestRender();
@@ -117,8 +118,10 @@ function programCard(ctx) {
       h('dt', 'Période'), h('dd', `${fmtDate.medium(START)} → ${fmtDate.medium(END)} (${WEEKS_COUNT} semaines)`),
       h('dt', 'Objectif'), h('dd', goal),
       h('dt', 'Musculation'), h('dd', p.lifts ? `${p.lifts} séance(s) par semaine · niveau ${LEVELS[p.liftLevel].label.toLowerCase()}` : 'Aucune'),
-      h('dt', 'Course à pied'), h('dd', p.runs ? `${p.runs} séance(s) par semaine · niveau ${LEVELS[p.runLevel].label.toLowerCase()}` : 'Aucune')),
-    h('p.small.muted.mt-8', 'Change de sports, de nombre de séances, de niveau ou d’objectif (5 km, 10 km, semi, marathon) : tout le programme est recalculé.'));
+      h('dt', 'Course à pied'), h('dd', p.runs ? `${p.runs} séance(s) par semaine · niveau ${LEVELS[p.runLevel].label.toLowerCase()}` : 'Aucune'),
+      h('dt', 'Vélo'), h('dd', p.bikes ? `${p.bikes} séance(s) par semaine · niveau ${LEVELS[p.bikeLevel].label.toLowerCase()}` : 'Aucun'),
+      h('dt', 'Natation'), h('dd', p.swims ? `${p.swims} séance(s) par semaine · niveau ${LEVELS[p.swimLevel].label.toLowerCase()}` : 'Aucune')),
+    h('p.small.muted.mt-8', 'Change de sports (musculation, course, trail, vélo, natation), de nombre de séances, de niveau ou d’objectif (5 km au marathon, trail, cyclosportive, natation, triathlon) : tout le programme est recalculé.'));
 }
 
 function nutritionCard(ctx, t) {
@@ -147,7 +150,7 @@ function nutritionCard(ctx, t) {
       field('Lipides', numberInput({ value: n.fatPerKg, unit: 'g/kg', onChange: (v) => v && set((x) => { x.nutrition.fatPerKg = v; }) }), 'Minimum 0,6'),
       field('Fibres', numberInput({ value: n.fiberPer1000, unit: 'g/1000', onChange: (v) => v && set((x) => { x.nutrition.fiberPer1000 = v; }) })),
       field('Eau', numberInput({ value: n.waterMl, unit: 'ml', inputmode: 'numeric', onChange: (v) => v && set((x) => { x.nutrition.waterMl = Math.round(v); }) }))),
-    n.deficit > 700 ? h('div.alert.warn.mt-12', icon('alert', 18), h('span', 'Déficit élevé : avec 8 séances par semaine, au-delà de 600-700 kcal la récupération, la force et la masse musculaire en pâtissent.')) : null,
+    n.deficit > 700 ? h('div.alert.warn.mt-12', icon('alert', 18), h('span', `Déficit élevé : avec ${(PROGRAM?.lifts || 0) + (PROGRAM?.runs || 0) + (PROGRAM?.bikes || 0) + (PROGRAM?.swims || 0)} séances par semaine, au-delà de 600-700 kcal la récupération, la force et la masse musculaire en pâtissent.`)) : null,
     h('h4.mt-16', 'Forcer une valeur (vide = calcul automatique)'),
     h('div.fields.mt-8', ov('kcal', 'Calories', 'kcal', t.kcalAuto), ov('protein', 'Protéines', 'g', Math.round((n.proteinPerKg * (s.profile.refWeight || s.profile.startWeight)) / 5) * 5), ov('carbs', 'Glucides', 'g', t.carbs), ov('fat', 'Lipides', 'g', t.fat), ov('fiber', 'Fibres', 'g', t.fiber)),
   );
@@ -169,17 +172,51 @@ function runningCard(ctx) {
     h('div.card-head', h('h3', icon('run', 18), 'Course à pied : référence et zones')),
     h('div.grid.cols-2',
       h('div',
-        h('p.small.text2', 'Un chrono récent (5 ou 10 km, ou 3 km) permet de calculer tes allures d’entraînement (méthode VDOT de Jack Daniels). Les tests enregistrés en S4, S12 et S18 remplacent automatiquement cette valeur s’ils sont plus récents.'),
+        h('p.small.text2', 'Un chrono récent (5 ou 10 km, ou 3 km) permet de calculer tes allures d’entraînement (méthode VDOT de Jack Daniels). Les tests chrono et courses sur route que tu enregistres remplacent automatiquement cette valeur s’ils sont plus récents.'),
         h('div.fields.mt-12',
           field('Distance du chrono', numberInput({ value: r.refDist, unit: 'km', onChange: (v) => set((x) => { x.running.refDist = v || null; }) })),
           field('Temps', timeInp, 'ex. 27:30'),
           field('Date', dateInp),
           field('FC max', numberInput({ value: r.hrMax, unit: 'bpm', inputmode: 'numeric', onChange: (v) => set((x) => { x.running.hrMax = v ? Math.round(v) : null; }) }), 'Mesurée de préférence'),
           field('FC de repos', numberInput({ value: r.hrRest, unit: 'bpm', inputmode: 'numeric', onChange: (v) => set((x) => { x.running.hrRest = v ? Math.round(v) : null; }) }), 'Le matin au réveil')),
-        ref ? h('div.explain.mt-12', `Référence utilisée : ${ref.source}, ${fmtNum(ref.dist, 1)} km en ${fmtDuration(ref.time)} → VDOT ${fmtNum(ref.vdot, 1)}. Prédictions : 5 km ${fmtDuration(predictTime(ref.vdot, 5))}, 10 km ${fmtDuration(predictTime(ref.vdot, 10))}.`) : h('p.small.muted.mt-12', 'Aucune référence : les séances s’affichent avec le ressenti (RPE) et la respiration jusqu’au test 5 km de la semaine 4.')),
+        ref ? h('div.explain.mt-12', `Référence utilisée : ${ref.source}, ${fmtNum(ref.dist, 1)} km en ${fmtDuration(ref.time)} → VDOT ${fmtNum(ref.vdot, 1)}. Prédictions : 5 km ${fmtDuration(predictTime(ref.vdot, 5))}, 10 km ${fmtDuration(predictTime(ref.vdot, 10))}.`) : h('p.small.muted.mt-12', 'Aucune référence : les séances s’affichent avec le ressenti (RPE) et la respiration jusqu’à ton premier test chrono.')),
       h('div.table-scroll', h('table.table.compact',
         h('thead', h('tr', h('th', 'Zone'), h('th', 'Allure'), h('th', 'FC'), h('th', 'RPE'))),
         h('tbody', Object.entries(ZONES).map(([k, z]) => h('tr', h('td', z.name), h('td', zonePaceText(ref?.vdot, k) || '–'), h('td', zoneHrText(s, k) || (z.hrmax ? `${Math.round(z.hrmax[0] * 100)}–${Math.round(z.hrmax[1] * 100)} %` : '–')), h('td', z.rpe))))))));
+}
+
+function bikeSwimCard(ctx) {
+  const s = ctx.settings;
+  const ftp = s.bike?.ftp > 50 ? s.bike.ftp : null;
+  const css = s.swim?.css > 40 ? s.swim.css : null;
+  const t400 = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'ex. 7:20', value: s.swim?.t400 ? fmtDuration(s.swim.t400) : '' });
+  const t200 = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'ex. 3:25', value: s.swim?.t200 ? fmtDuration(s.swim.t200) : '' });
+  const saveCss = () => {
+    const a = parseDuration(t400.value), b = parseDuration(t200.value);
+    if (!t400.value.trim() && !t200.value.trim()) { set((x) => { x.swim = { css: null, t400: null, t200: null }; }); return; }
+    if (!(a && b && a > b) || (a - b) / 2 < 50 || (a - b) / 2 > 240) { toast('Saisis un 400 m plus long que le 200 m (ex. 7:20 et 3:25)', 'err', 3500); return; }
+    set((x) => { x.swim = { t400: a, t200: b, css: Math.round((a - b) / 2) }; });
+  };
+  t400.addEventListener('change', saveCss);
+  t200.addEventListener('change', saveCss);
+  return h('section.card.mt-16',
+    h('div.card-head', h('h3', icon('bike', 18), 'Vélo & natation : références et zones')),
+    h('div.grid.cols-2',
+      h('div',
+        h('h4', 'Vélo'),
+        h('p.small.text2', 'La FTP (puissance tenable environ 1 h) règle tes zones en watts. Test : 20 min à fond après un bon échauffement, FTP ≈ 95 % de la puissance moyenne. Sans capteur de puissance, laisse vide : les zones utilisent ta FC max et le ressenti.'),
+        h('div.fields.mt-12', field('FTP', numberInput({ value: s.bike?.ftp, unit: 'W', inputmode: 'numeric', onChange: (v) => set((x) => { x.bike = { ...(x.bike || {}), ftp: v >= 60 && v <= 600 ? Math.round(v) : null }; }) }), 'Facultatif')),
+        h('div.table-scroll.mt-12', h('table.table.compact',
+          h('thead', h('tr', h('th', 'Zone'), h('th', ftp ? 'Puissance' : '% FTP'), h('th', 'RPE'))),
+          h('tbody', Object.values(BIKE_ZONES).map((z) => h('tr', h('td', z.name), h('td', ftp ? `${Math.round(z.ftp[0] * ftp)}–${Math.round(z.ftp[1] * ftp)} W` : `${Math.round(z.ftp[0] * 100)}–${Math.round(z.ftp[1] * 100)} %`), h('td', z.rpe))))))),
+      h('div',
+        h('h4', 'Natation'),
+        h('p.small.text2', 'La CSS (vitesse critique) règle tes allures aux 100 m. Test : 400 m à fond, 5 à 10 min de récupération, puis 200 m à fond. CSS = (temps 400 m − temps 200 m) ÷ 2.'),
+        h('div.fields.mt-12', field('Temps sur 400 m', t400), field('Temps sur 200 m', t200)),
+        css ? h('div.explain.mt-12', `Ta CSS : ${fmtPace100(css)}.`) : h('p.small.muted.mt-12', 'Sans test, les séances se font au ressenti (RPE).'),
+        h('div.table-scroll.mt-12', h('table.table.compact',
+          h('thead', h('tr', h('th', 'Zone'), h('th', 'Allure /100 m'), h('th', 'RPE'))),
+          h('tbody', Object.values(SWIM_ZONES).map((z) => h('tr', h('td', z.name), h('td', css ? `${fmtPace100(css + z.css[0]).replace(' /100 m', '')} à ${fmtPace100(css + z.css[1]).replace(' /100 m', '')}` : '–'), h('td', z.rpe)))))))));
 }
 
 function watchCard() {

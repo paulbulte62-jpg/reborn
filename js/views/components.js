@@ -2,10 +2,11 @@
 import { state, patchDay, updateSettings } from '../store.js';
 import { h, icon, toast, modal, numberInput, scale, progressBar, field, confirmDialog } from '../ui.js';
 import { ring } from '../charts.js';
-import { dayStatus, STATUS_LABEL, recoveryScore, TASK_LABELS } from '../stats.js';
+import { dayStatus, STATUS_LABEL, recoveryScore, TASK_LABELS, activitySport } from '../stats.js';
 import { SESSIONS } from '../exercises.js';
 import { RUN_KIND_LABEL, dayPlan, weekDates, WEEKS, prescription, inProgram } from '../program.js';
-import { runTotals, ZONES, zonePaceText, zoneHrText } from '../running.js';
+import { sessionTotals, ZONES, BIKE_ZONES, SWIM_ZONES, zonePaceText, zoneHrText, fmtPace100 } from '../running.js';
+import { fmtMin } from '../multisport.js';
 import { fmtNum, fmtDate, fmtDuration, fmtPace, round, addDays, todayISO } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -24,6 +25,8 @@ export function checklistCard(iso, ctx, { compact = false } = {}) {
   const hints = {
     lift: 'Coché automatiquement quand tu termines la séance',
     run: 'Coché automatiquement quand tu enregistres la course',
+    bike: 'Coché automatiquement quand tu enregistres la sortie vélo',
+    swim: 'Coché automatiquement quand tu enregistres la séance de natation',
     steps: `Auto : ${fmtNum(ctx.settings.steps.goal)} pas`,
     kcal: 'Auto : dès que des calories sont saisies',
     nutrition: `Auto : calories à ±${ctx.settings.nutrition.kcalTolerance} % et protéines ≥ 90 %`,
@@ -34,7 +37,9 @@ export function checklistCard(iso, ctx, { compact = false } = {}) {
   };
   const labelFor = (key) => {
     if (key === 'lift' && st.plan.session) return `Musculation · ${st.plan.session.name}`;
-    if (key === 'run' && st.plan.runSpec) return `Course · ${st.plan.runSpec.type}`;
+    if (key === 'run' && st.plan.runSpec) return st.plan.runSpec.sport === 'tri' ? 'Triathlon · Jour J' : `Course · ${st.plan.runSpec.type}`;
+    if (key === 'bike' && st.plan.bikeSpec) return `Vélo · ${st.plan.bikeSpec.type}`;
+    if (key === 'swim' && st.plan.swimSpec) return `Natation · ${st.plan.swimSpec.type}`;
     if (key === 'mobility') return `${st.plan.mobilitySpec.name} (${st.plan.mobilitySpec.min} min)`;
     return TASK_LABELS[key];
   };
@@ -103,33 +108,58 @@ export function sessionCards(iso, ctx) {
         h('button.btn.sm.ghost', { type: 'button', onclick: () => moveDialog(iso, 'lift', ctx) }, icon('move', 16), 'Déplacer')),
     ));
   }
-  if (plan.run && plan.runSpec) {
-    const spec = plan.runSpec;
-    const tot = runTotals(spec, ctx.planVdot);
-    const logged = ctx.runs.get(iso) || [];
-    const main = (spec.blocks || []).find((b) => b.zone && b.zone !== 'E' && b.zone !== 'R') || spec.blocks[0];
-    out.push(h('section.card.session-card.run',
-      h('div.card-head',
-        h('div', h('h3', icon('run', 18), spec.title), h('div.sub', `${RUN_KIND_LABEL[spec.kind]} · ${spec.type}`)),
-        h('span.tag.run', logged.length ? 'Enregistrée' : 'À faire')),
-      h('p.small.text2', spec.objective),
-      h('p.small.muted', [
-        tot.sec ? `Durée ≈ ${Math.round(tot.sec / 60)} min` : null,
-        tot.km ? `≈ ${fmtNum(tot.km, 1)} km` : null,
-        main?.zone ? `Zone ${ZONES[main.zone]?.name}` : null,
-      ].filter(Boolean).join(' · ')),
-      logged.length ? h('p.small', logged.map((r) => `${fmtNum(r.distanceKm, 2)} km en ${fmtDuration(r.durationS)} (${fmtPace(r.durationS / r.distanceKm)})`).join(' · ')) : null,
-      h('div.row.wrap', h('a.btn.primary.sm', { href: `#/course/${iso}` }, logged.length ? 'Détail & modifier' : 'Détail & enregistrer'),
-        h('button.btn.sm.ghost', { type: 'button', onclick: () => moveDialog(iso, 'run', ctx) }, icon('move', 16), 'Déplacer')),
-    ));
-  }
-  if (!plan.lift && !plan.run && !plan.isStart) {
+  if (plan.run && plan.runSpec) out.push(enduranceCard(iso, ctx, 'run', plan.runSpec));
+  if (plan.bike && plan.bikeSpec) out.push(enduranceCard(iso, ctx, 'bike', plan.bikeSpec));
+  if (plan.swim && plan.swimSpec) out.push(enduranceCard(iso, ctx, 'swim', plan.swimSpec));
+  if (!plan.lift && !plan.run && !plan.bike && !plan.swim && !plan.isStart) {
     out.push(h('section.card.session-card.rest',
       h('div.card-head', h('h3', icon('moon', 18), 'Jour de récupération'), h('span.tag.rest', 'Repos')),
-      h('p.small.text2', 'Pas de séance : c’est pendant la récupération que le corps s’adapte. Garde tes 10 000 pas, une bonne nutrition et la routine de récupération active.'),
+      h('p.small.text2', `Pas de séance : c’est pendant la récupération que le corps s’adapte. Garde tes ${fmtNum(ctx.settings.steps.goal)} pas, une bonne nutrition et la routine de récupération active.`),
     ));
   }
   return out;
+}
+
+export const SPORT_UI = {
+  run: { icon: 'run', route: '', label: 'Course', noun: 'cette course', save: 'Enregistrer la course', title: 'Enregistrer ma course', done: 'Course enregistrée' },
+  bike: { icon: 'bike', route: '/velo', label: 'Vélo', noun: 'cette sortie vélo', save: 'Enregistrer la sortie', title: 'Enregistrer ma sortie vélo', done: 'Sortie vélo enregistrée' },
+  swim: { icon: 'swim', route: '/natation', label: 'Natation', noun: 'cette séance de natation', save: 'Enregistrer la séance', title: 'Enregistrer ma séance de natation', done: 'Séance de natation enregistrée' },
+};
+export const SPORT_ZONES = { run: ZONES, bike: BIKE_ZONES, swim: SWIM_ZONES };
+
+// Résumé d'une activité enregistrée, selon le sport.
+export function activitySummary(a) {
+  const sp = activitySport(a);
+  const dur = a.durationS ? fmtDuration(a.durationS) : '';
+  const dplus = a.elevation ? ` · ${fmtNum(a.elevation)} m D+` : '';
+  if (sp === 'swim') return `${fmtNum((a.distanceKm || 0) * 1000)} m en ${dur}${a.distanceKm > 0 && a.durationS ? ` (${fmtPace100(a.durationS / (a.distanceKm * 10))})` : ''}`;
+  if (sp === 'bike') return `${fmtNum(a.distanceKm, 1)} km à vélo en ${dur}${a.distanceKm > 0 && a.durationS ? ` (${fmtNum(a.distanceKm / (a.durationS / 3600), 1)} km/h)` : ''}${dplus}`;
+  return `${fmtNum(a.distanceKm, 2)} km en ${dur}${a.distanceKm > 0 && a.durationS ? ` (${fmtPace(a.durationS / a.distanceKm)})` : ''}${dplus}`;
+}
+
+const EASY_ZONES = new Set(['E', 'R', 'B1', 'B2', 'S1', 'S2', 'X']);
+function enduranceCard(iso, ctx, sport, spec) {
+  const U = SPORT_UI[sport];
+  const tri = spec.sport === 'tri';
+  const tot = sessionTotals(spec, ctx.totalsOpts);
+  const logged = (ctx.runs.get(iso) || []).filter((a) => tri || activitySport(a) === sport);
+  const Z = SPORT_ZONES[sport];
+  const main = (spec.blocks || []).find((b) => b.zone && !EASY_ZONES.has(b.zone)) || (spec.blocks || [])[0];
+  return h('section.card.session-card.' + sport,
+    h('div.card-head',
+      h('div', h('h3', icon(tri ? 'trophy' : U.icon, 18), spec.title), h('div.sub', `${RUN_KIND_LABEL[spec.kind] || U.label} · ${spec.type}`)),
+      h('span.tag.' + sport, logged.length ? 'Enregistrée' : 'À faire')),
+    h('p.small.text2', spec.objective),
+    h('p.small.muted', [
+      tot.sec ? `Durée ≈ ${fmtMin(Math.round(tot.sec / 60))}` : null,
+      sport === 'swim' && tot.meters ? `${fmtNum(tot.meters)} m` : null,
+      sport === 'run' && tot.km ? `≈ ${fmtNum(tot.km, 1)} km` : null,
+      main?.zone && Z[main.zone] ? `Zone ${Z[main.zone].name}` : null,
+    ].filter(Boolean).join(' · ')),
+    logged.length ? h('p.small', logged.map(activitySummary).join(' · ')) : null,
+    h('div.row.wrap', h('a.btn.primary.sm', { href: `#/course/${iso}${U.route}` }, logged.length ? 'Détail & modifier' : 'Détail & enregistrer'),
+      h('button.btn.sm.ghost', { type: 'button', onclick: () => moveDialog(iso, sport, ctx) }, icon('move', 16), 'Déplacer')),
+  );
 }
 
 export function mobilityCard(iso, ctx) {
@@ -153,11 +183,11 @@ export function moveDialog(iso, slot, ctx) {
     const d = addDays(iso, i);
     if (!inProgram(d)) continue;
     const p = dayPlan(d, ctx.settings);
-    const desc = [p.lift ? SESSIONS[p.lift.key].short : null, p.run ? RUN_KIND_LABEL[p.run.kind] : null].filter(Boolean).join(' + ') || 'repos';
+    const desc = [p.lift ? SESSIONS[p.lift.key].short : null, p.run ? RUN_KIND_LABEL[p.run.kind] : null, p.bike ? RUN_KIND_LABEL[p.bike.kind] : null, p.swim ? RUN_KIND_LABEL[p.swim.kind] : null].filter(Boolean).join(' + ') || 'repos';
     options.push({ d, label: `${fmtDate.shortW(d)} — ${desc}` });
   }
   const sel = h('select', options.map((o) => h('option', { value: o.d }, o.label)));
-  const what = slot === 'lift' ? SESSIONS[item.key].name : (plan.runSpec?.title || 'Course');
+  const what = slot === 'lift' ? SESSIONS[item.key].name : (plan[slot + 'Spec']?.title || SPORT_UI[slot]?.label || 'Séance');
   const body = h('div.stack',
     h('p', `Déplacer « ${what} » vers :`),
     sel,

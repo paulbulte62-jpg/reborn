@@ -54,7 +54,7 @@ export function runningReference(settings, runs) {
   const r = settings?.running || {};
   if (r.refDist > 0 && r.refTime > 0) cands.push({ dist: r.refDist, time: r.refTime, date: r.refDate || '0000-00-00', source: 'Paramètres' });
   for (const run of runs || []) {
-    if ((run.type === 'test' || run.type === 'course') && run.distanceKm >= 1.5 && run.durationS > 0) {
+    if ((!run.sport || run.sport === 'run') && (run.type === 'test' || run.type === 'course') && run.distanceKm >= 1.5 && run.durationS > 0) {
       cands.push({ dist: run.distanceKm, time: run.durationS, date: run.date, source: 'Test du ' + run.date.split('-').reverse().join('/') });
     }
   }
@@ -135,4 +135,82 @@ export function runTotals(spec, vd) {
   }
   if (spec.cooldown && !spec.cooldown.walk) add(spec.cooldown.min * 60, 'E');
   return { sec, km: known && meters > 0 ? meters / 1000 : null };
+}
+
+// ================================================================== vélo & natation
+// Zones vélo : % de la FTP (puissance seuil), % FC max et ressenti.
+export const BIKE_ZONES = {
+  B1: { name: 'Récupération', ftp: [0, 0.55], hrmax: [0.5, 0.68], rpe: '1-2/10', talk: 'Pédalage très souple.' },
+  B2: { name: 'Endurance', ftp: [0.56, 0.75], hrmax: [0.69, 0.83], rpe: '3-4/10', talk: 'Tu peux parler sans gêne.' },
+  B3: { name: 'Tempo', ftp: [0.76, 0.87], hrmax: [0.84, 0.89], rpe: '5-6/10', talk: 'Phrases courtes.' },
+  B4: { name: 'Seuil / sweet spot', ftp: [0.88, 1.0], hrmax: [0.9, 0.94], rpe: '7-8/10', talk: 'Quelques mots seulement.' },
+  B5: { name: 'PMA (VO2max)', ftp: [1.06, 1.2], hrmax: [0.95, 1.0], rpe: '9/10', talk: 'Impossible de parler.' },
+};
+// Zones natation : relatives à la CSS (vitesse critique, allure tenable ~30 min).
+export const SWIM_ZONES = {
+  S1: { name: 'Facile / récupération', css: [12, 20], rpe: '2-3/10', talk: 'Nage relâchée, focus technique.' },
+  S2: { name: 'Endurance', css: [5, 10], rpe: '4-5/10', talk: 'Allure confortable que tu pourrais tenir longtemps.' },
+  S3: { name: 'Seuil (CSS)', css: [-1, 2], rpe: '7/10', talk: 'Soutenu mais régulier.' },
+  S4: { name: 'Rapide', css: [-8, -4], rpe: '8-9/10', talk: 'Effort court et intense.' },
+};
+// Allure CSS par défaut selon le niveau (s/100 m) pour estimer les durées
+export const SWIM_LEVEL_CSS = { debutant: 150, intermediaire: 120, confirme: 98 };
+
+export function bikeZoneText(settings, z) {
+  const Z = BIKE_ZONES[z];
+  if (!Z) return '';
+  const parts = [Z.name];
+  const ftp = settings?.bike?.ftp;
+  if (ftp > 50) parts.push(`${Math.round(Z.ftp[0] * ftp)}–${Math.round(Z.ftp[1] * ftp)} W`);
+  else parts.push(`${Math.round(Z.ftp[0] * 100)}–${Math.round(Z.ftp[1] * 100)} % FTP`);
+  const hm = settings?.running?.hrMax;
+  if (hm > 100) parts.push(`${Math.round(Z.hrmax[0] * hm)}–${Math.round(Z.hrmax[1] * hm)} bpm`);
+  parts.push('RPE ' + Z.rpe);
+  return parts.join(' · ');
+}
+
+export function fmtPace100(sec) {
+  if (!(sec > 0)) return '–';
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} /100 m`;
+}
+
+export function swimZoneText(settings, z) {
+  const Z = SWIM_ZONES[z];
+  if (!Z) return '';
+  const parts = [Z.name];
+  const css = settings?.swim?.css;
+  if (css > 40) parts.push(`${fmtPace100(css + Z.css[0])} à ${fmtPace100(css + Z.css[1])}`.replace(' /100 m à ', ' à '));
+  parts.push('RPE ' + Z.rpe);
+  return parts.join(' · ');
+}
+
+// Mètres et durée estimée d'une séance de natation.
+export function swimTotals(spec, css100) {
+  let meters = 0, sec = 0;
+  const pace = (zone) => css100 + (SWIM_ZONES[zone] ? (SWIM_ZONES[zone].css[0] + SWIM_ZONES[zone].css[1]) / 2 : 8);
+  const add = (m, zone) => { meters += m; sec += (m / 100) * pace(zone); };
+  if (spec.warmup?.m) add(spec.warmup.m, 'S1');
+  for (const b of spec.blocks || []) {
+    if (b.steady?.m) add(b.steady.m, b.zone);
+    if (b.race?.m) add(b.race.m, 'S2');
+    if (b.reps) {
+      const sets = b.sets || 1;
+      for (let s = 0; s < sets; s++) for (let i = 0; i < b.reps; i++) { add(b.work.m || 0, b.zone); if (i < b.reps - 1 || b.recAfterLast) sec += b.rec?.sec || 0; }
+    }
+  }
+  if (spec.cooldown?.m) add(spec.cooldown.m, 'S1');
+  return { sec, km: meters / 1000, meters };
+}
+
+// Durée (et distance si possible) de n'importe quelle séance d'endurance.
+export function sessionTotals(spec, { vdot: vd, css } = {}) {
+  if (!spec) return { sec: 0, km: null };
+  if (spec.sport === 'tri') return { sec: 0, km: null };
+  if (spec.sport === 'swim') return swimTotals(spec, css || 120);
+  if (spec.sport === 'bike') {
+    const t = runTotals({ ...spec, blocks: (spec.blocks || []).map((b) => ({ ...b, zone: 'X' })) }, null);
+    return { sec: t.sec, km: null };
+  }
+  return runTotals(spec, vd);
 }

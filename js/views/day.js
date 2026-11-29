@@ -35,7 +35,7 @@ export function render(root, params) {
   if (p.holiday || w.note) {
     root.appendChild(h('div.explain', { style: { marginBottom: '16px' } },
       h('b', `${w.title}. `), w.note, p.holiday ? h('div.mt-8', `★ ${p.holiday} : si tu dois décaler une séance, utilise « Déplacer » sur la carte de la séance.`) : null,
-      iso === END ? h('div.mt-8', p.runSpec?.isRace ? 'Jour de course ! Pesée et photos finales quand tu veux : bravo pour cette préparation.' : `Dernier jour : test final, pesée, mensurations et photos finales. Bravo pour ces ${WEEKS_COUNT} semaines.`) : null));
+      iso === END ? h('div.mt-8', (p.runSpec?.isRace || p.bikeSpec?.isRace || p.swimSpec?.isRace) ? 'Jour J ! Pesée et photos finales quand tu veux : bravo pour cette préparation.' : `Dernier jour : test final, pesée, mensurations et photos finales. Bravo pour ces ${WEEKS_COUNT} semaines.`) : null));
   }
 
   root.appendChild(h('div.grid.cols-3',

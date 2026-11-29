@@ -2,7 +2,7 @@ import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, sparkline } from '../charts.js';
 import { buildCtx, globalStats, weekSummary, bodySnapshot, alerts, dayStatus, weekGoals, recoveryScore, plannedWeightAt, STATUS_LABEL } from '../stats.js';
-import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL } from '../program.js';
+import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL, PROGRAM } from '../program.js';
 import { fmtNum, fmtDate, fmtSigned, addDays, diffDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard } from './components.js';
 
@@ -56,9 +56,14 @@ export function render(root) {
       bfs.length > 1 ? sparkline(bfs, { color: 'var(--c-violet)' }) : null),
     h('a.kpi', { href: '#/stats' },
       h('div.stat-label', icon('dumbbell', 15), 'Séances réalisées'),
-      h('div.stat-value', fmtNum(g.liftsDone + g.runsDone), h('span.u', `/ ${g.liftsPlanned + g.runsPlanned}`)),
-      h('div.stat-delta', `Muscu ${g.liftsDone}/${g.liftsPlanned} · Course ${g.runsDone}/${g.runsPlanned}`),
-      h('div.stat-delta.muted', `Programme complet : ${g.totalLiftsPlanned + g.totalRunsPlanned} séances`)),
+      h('div.stat-value', fmtNum(g.liftsDone + g.cardioDone), h('span.u', `/ ${g.liftsPlanned + g.cardioPlanned}`)),
+      h('div.stat-delta', [
+        g.liftsPlanned || PROGRAM?.lifts ? `Muscu ${g.liftsDone}/${g.liftsPlanned}` : null,
+        g.runsPlanned || PROGRAM?.runs ? `Course ${g.runsDone}/${g.runsPlanned}` : null,
+        g.bikesPlanned || PROGRAM?.bikes ? `Vélo ${g.bikesDone}/${g.bikesPlanned}` : null,
+        g.swimsPlanned || PROGRAM?.swims ? `Natation ${g.swimsDone}/${g.swimsPlanned}` : null,
+      ].filter(Boolean).join(' · ')),
+      h('div.stat-delta.muted', `Programme complet : ${g.totalLiftsPlanned + g.totalCardioPlanned} séances`)),
     h('a.kpi', { href: '#/stats' },
       h('div.stat-label', icon('chart', 15), 'Régularité globale'),
       h('div.stat-value', g.regularity !== null ? fmtNum(g.regularity) : '–', h('span.u', '%')),
@@ -85,7 +90,7 @@ export function render(root) {
       const p = ds.plan;
       return h('a.ws-day' + (d === t ? '.today' : ''), { href: '#/jour/' + d },
         h('span.muted', fmtDate.weekdayShort(d)), h('b', fmtDate.dayNum(d)),
-        h('div.ws-icons', p.lift ? h('span.dot-cat', { style: { background: 'var(--lift)' }, title: 'Musculation' }) : null, p.run ? h('span.dot-cat', { style: { background: 'var(--run)' }, title: 'Course' }) : null, p.rest ? h('span.dot-cat', { style: { background: 'var(--recov)' }, title: 'Repos' }) : null),
+        h('div.ws-icons', p.lift ? h('span.dot-cat', { style: { background: 'var(--lift)' }, title: 'Musculation' }) : null, p.run ? h('span.dot-cat', { style: { background: 'var(--run)' }, title: 'Course' }) : null, p.bike ? h('span.dot-cat', { style: { background: 'var(--bike)' }, title: 'Vélo' }) : null, p.swim ? h('span.dot-cat', { style: { background: 'var(--swim)' }, title: 'Natation' }) : null, p.rest ? h('span.dot-cat', { style: { background: 'var(--recov)' }, title: 'Repos' }) : null),
         h('div.mt-8', h('div.pbar.small', h('div.pbar-fill', { style: { width: (ds.counted || ds.status === 'en_cours' ? ds.rate : 0) + '%', background: ds.status === 'reussie' ? 'var(--good)' : ds.status === 'partielle' ? 'var(--warning)' : ds.status === 'non_realisee' ? 'var(--critical)' : 'var(--accent)' } }))));
     }));
     const wchart = h('div');
@@ -94,10 +99,14 @@ export function render(root) {
       h('section.card.span-2',
         strip,
         h('div.grid.cols-3.mt-16',
-          stat('Séances muscu', `${s.liftsDone}/${s.liftsPlanned}`),
-          stat('Séances course', `${s.runsDone}/${s.runsPlanned}`),
-          stat('Volume muscu', s.volume ? fmtNum(s.volume / 1000, 1) : '0', 't', 'Charge × répétitions'),
-          stat('Distance courue', fmtNum(s.km || 0, 1), 'km'),
+          s.liftsPlanned ? stat('Séances muscu', `${s.liftsDone}/${s.liftsPlanned}`) : null,
+          s.runsPlanned ? stat('Séances course', `${s.runsDone}/${s.runsPlanned}`) : null,
+          s.bikesPlanned ? stat('Séances vélo', `${s.bikesDone}/${s.bikesPlanned}`) : null,
+          s.swimsPlanned ? stat('Séances natation', `${s.swimsDone}/${s.swimsPlanned}`) : null,
+          s.liftsPlanned || s.volume ? stat('Volume muscu', s.volume ? fmtNum(s.volume / 1000, 1) : '0', 't', 'Charge × répétitions') : null,
+          s.runsPlanned || s.km ? stat('Distance courue', fmtNum(s.km || 0, 1), 'km') : null,
+          s.bikesPlanned || s.bikeKm ? stat('Distance à vélo', fmtNum(s.bikeKm || 0, 0), 'km') : null,
+          s.swimsPlanned || s.swimM ? stat('Distance nagée', fmtNum(s.swimM || 0), 'm') : null,
           stat('Moyenne de pas', s.avgSteps !== null ? fmtNum(s.avgSteps) : '–', '', s.stepsDays ? `${s.stepsDays} jour(s) saisi(s)` : 'Aucune saisie'),
           stat('Moyenne calorique', s.avgKcal !== null ? fmtNum(s.avgKcal) : '–', 'kcal', s.kcalDays ? `${s.kcalDays} jour(s) · objectif ${fmtNum(ctx.targets.kcal)}` : 'Aucune saisie'),
         ),

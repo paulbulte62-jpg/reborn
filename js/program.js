@@ -7,6 +7,7 @@
 
 import { addDays, diffDays, weekday, parseISO } from './util.js';
 import { SESSIONS } from './exercises.js';
+import { bikeEndurance, bikeQuality, bikeLong, swimEndurance, swimQuality, swimLong, trailQuality, scheduleMulti } from './multisport.js';
 
 // ------------------------------------------------------------------ état courant (liaisons vivantes)
 export let START = '2026-11-29';
@@ -104,7 +105,7 @@ const CLASSIC_WEEKS = {
     lift: { main: [g(1, '3-5', '9', 'Série test finale'), g(1, '5', '6', 'Série de retour')], sec: [g(2, '6-8', '7')], acc: [g(2, '10', '7')], core: [g(2, '45 s', '—')] } },
 };
 
-export const WEEK_TYPE_LABEL = { start: 'Départ', build: 'Charge', deload: 'Récupération', test: 'Tests', taper: 'Affûtage', race: 'Course' };
+export const WEEK_TYPE_LABEL = { start: 'Départ', build: 'Charge', deload: 'Récupération', test: 'Tests', taper: 'Affûtage', race: 'Jour J' };
 
 // ------------------------------------------------------------------ course
 // Blocs d'une séance : { steady:{min}, zone } | { reps, work:{min|sec|m}, rec:{min|sec, how}, zone, sets?, between? } | { test:{km} }
@@ -238,7 +239,8 @@ const CLASSIC_RUNS = {
   },
 };
 
-export const RUN_KIND_LABEL = { EF: 'Endurance', EF2: 'Endurance', EF3: 'Endurance', Q: 'Qualité', Q2: 'Qualité 2', SL: 'Sortie longue', RACE: 'Course objectif' };
+export const RUN_KIND_LABEL = { EF: 'Endurance', EF2: 'Endurance', EF3: 'Endurance', Q: 'Qualité', Q2: 'Qualité 2', SL: 'Sortie longue', RACE: 'Jour J', BE: 'Vélo endurance', BE2: 'Vélo endurance', BE3: 'Vélo endurance', BQ: 'Vélo qualité', BQ2: 'Vélo qualité 2', BL: 'Vélo sortie longue', BRACE: 'Jour J vélo', NE: 'Natation technique', NE2: 'Natation endurance', NE3: 'Natation endurance', NQ: 'Natation qualité', NQ2: 'Natation qualité 2', NL: 'Natation longue', NRACE: 'Jour J natation' };
+export const SPORT_LABEL = { run: 'Course à pied', bike: 'Vélo', swim: 'Natation' };
 
 // ------------------------------------------------------------------ mobilité
 export const MOBILITY = {
@@ -286,44 +288,66 @@ export function dayPlan(iso, settings) {
   const info = WEEKS[week] || WEEKS[0];
   let lift = null;
   let run = null;
+  let bike = null;
+  let swim = null;
   let mobility = 'hanches';
   let rest = false;
   if (week > 0) {
     const t = TEMPLATE[wd] || {};
     lift = t.lift ? { key: t.lift, week } : null;
     run = t.run ? { kind: t.run, week } : null;
+    bike = t.bike ? { kind: t.bike, week } : null;
+    swim = t.swim ? { kind: t.swim, week } : null;
     mobility = t.mobility || 'recup';
     rest = !!t.rest;
-    // semaine de course : pas de jambes dans les 3 jours qui précèdent, rien le jour J
+    // semaine de course : pas de jambes dans les 3 jours qui précèdent, rien d'autre le jour J
     if (info.type === 'race' && PROGRAM?.goal?.date) {
       const toRace = diffDays(iso, PROGRAM.goal.date);
+      const raceSlot = GOALS[PROGRAM.goal.type]?.sport === 'bike' ? 'bike' : GOALS[PROGRAM.goal.type]?.sport === 'swim' ? 'swim' : 'run';
+      const raceKind = { run: 'RACE', bike: 'BRACE', swim: 'NRACE' }[raceSlot];
       if (lift && (toRace === 0 || (toRace <= 3 && LEG_KEYS.has(lift.key)))) lift = null;
-      if (iso === PROGRAM.goal.date) run = { kind: 'RACE', week };
-      else if (run?.kind === 'SL' || run?.kind === 'RACE') run = null;
+      if (iso === PROGRAM.goal.date) {
+        run = bike = swim = null;
+        if (raceSlot === 'run') run = { kind: raceKind, week };
+        if (raceSlot === 'bike') bike = { kind: raceKind, week };
+        if (raceSlot === 'swim') swim = { kind: raceKind, week };
+      } else {
+        if (['SL', 'RACE'].includes(run?.kind)) run = null;
+        if (['BL', 'BRACE'].includes(bike?.kind)) bike = null;
+        if (['NL', 'NRACE'].includes(swim?.kind) && toRace <= 2) swim = null;
+      }
     }
   }
   const ov = settings?.overrides?.[iso];
   if (ov) {
     if ('lift' in ov) lift = ov.lift;
     if ('run' in ov) run = ov.run;
+    if ('bike' in ov) bike = ov.bike;
+    if ('swim' in ov) swim = ov.swim;
   }
   const runSpec = run ? RUNS[run.week]?.[run.kind] || null : null;
   if (run && !runSpec) run = null;
+  const bikeSpec = bike ? RUNS[bike.week]?.[bike.kind] || null : null;
+  if (bike && !bikeSpec) bike = null;
+  const swimSpec = swim ? RUNS[swim.week]?.[swim.kind] || null : null;
+  if (swim && !swimSpec) swim = null;
   const session = lift ? SESSIONS[lift.key] || null : null;
   if (lift && !session) lift = null;
-  if (!lift && !run && week > 0) { mobility = 'recup'; rest = true; }
+  if (!lift && !run && !bike && !swim && week > 0) { mobility = 'recup'; rest = true; }
   if (week === 0) mobility = 'hanches';
   const measure = wd === 0 || idx === 0 || iso === END;
   const photos = PHOTO_DAYS.has(iso);
   const tasks = [];
   if (lift) tasks.push('lift');
   if (run) tasks.push('run');
+  if (bike) tasks.push('bike');
+  if (swim) tasks.push('swim');
   tasks.push('steps', 'kcal', 'nutrition', 'water', 'mobility');
   if (measure) tasks.push('measure');
   if (photos) tasks.push('photos');
   return {
     date: iso, index: idx, week, weekday: wd, bloc: info.bloc, weekType: info.type, weekInfo: info,
-    lift, session, run, runSpec, mobility, mobilitySpec: MOBILITY[mobility], rest: rest && !lift && !run,
+    lift, session, run, runSpec, bike, bikeSpec, swim, swimSpec, mobility, mobilitySpec: MOBILITY[mobility], rest: rest && !lift && !run && !bike && !swim,
     measure, photos, holiday: HOLIDAYS[iso.slice(5)] || null, tasks,
     isStart: idx === 0, isEnd: iso === END,
     moved: !!ov,
@@ -370,9 +394,9 @@ export function monthsOfProgram() {
 
 // ================================================================== configuration
 export const DEFAULT_PROGRAM = {
-  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3,
-  liftLevel: 'intermediaire', runLevel: 'intermediaire',
-  goal: { type: 'general', date: null, targetTime: null },
+  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3, bikes: 0, swims: 0,
+  liftLevel: 'intermediaire', runLevel: 'intermediaire', bikeLevel: 'intermediaire', swimLevel: 'intermediaire',
+  goal: { type: 'general', date: null, targetTime: null, distanceKm: null, elevation: null, meters: null, format: null },
 };
 
 export const LEVELS = {
@@ -390,6 +414,22 @@ export const RUN_LEVEL_HELP = {
   intermediaire: 'Tu cours 1 à 2 fois par semaine. Exemple : 5 km en 26 à 35 minutes.',
   confirme: 'Tu cours 3 fois ou plus par semaine. Exemple : 5 km en moins de 26 minutes, 10 km en moins de 55 minutes.',
 };
+export const BIKE_LEVEL_HELP = {
+  debutant: 'Moins de 2 h de vélo par semaine, sorties de moins de 40 km.',
+  intermediaire: '2 à 5 h par semaine, sorties de 60 à 80 km sans difficulté.',
+  confirme: 'Plus de 5 h par semaine, sorties de plus de 100 km, ou une FTP supérieure à 3,5 W/kg.',
+};
+export const SWIM_LEVEL_HELP = {
+  debutant: 'Tu nages moins de 400 m sans t’arrêter, ou ton crawl est encore approximatif.',
+  intermediaire: '1 000 à 2 000 m par séance, 100 m crawl en 1:45 à 2:15.',
+  confirme: 'Plus de 2 500 m par séance, 100 m crawl en moins de 1:40.',
+};
+export const TRI_FORMATS = {
+  S: { label: 'Sprint (750 m · 20 km · 5 km)', swim: 750, bike: 20, run: 5, taper: 1, minWeeks: [10, 8, 6] },
+  M: { label: 'Olympique (1,5 km · 40 km · 10 km)', swim: 1500, bike: 40, run: 10, taper: 1, minWeeks: [14, 12, 10] },
+  L: { label: 'Half / 70.3 (1,9 km · 90 km · 21,1 km)', swim: 1900, bike: 90, run: 21.1, taper: 2, minWeeks: [24, 20, 16] },
+  XL: { label: 'Ironman (3,8 km · 180 km · 42,2 km)', swim: 3800, bike: 180, run: 42.2, taper: 3, minWeeks: [32, 26, 22] },
+};
 // VDOT de planification (estimation des durées) quand aucun chrono n'est connu
 export const LEVEL_VDOT = { debutant: 30, intermediaire: 38, confirme: 46 };
 
@@ -399,7 +439,35 @@ export const GOALS = {
   '10k': { label: 'Courir un 10 km', short: '10 km', km: 10, taper: 1, minWeeks: [10, 8, 8], slPeak: [65, 80, 95], efPeak: [40, 50, 60] },
   semi: { label: 'Courir un semi-marathon', short: 'Semi-marathon', km: 21.0975, taper: 2, minWeeks: [14, 12, 10], slPeak: [100, 115, 125], efPeak: [45, 55, 65] },
   marathon: { label: 'Courir un marathon', short: 'Marathon', km: 42.195, taper: 3, minWeeks: [20, 18, 16], slPeak: [150, 170, 180], efPeak: [45, 60, 70] },
+  trail: { label: 'Courir un trail', short: 'Trail', sport: 'run', taper: 2, minWeeks: [14, 12, 10], slPeak: [120, 150, 180], efPeak: [45, 55, 65] },
+  velo: { label: 'Faire une cyclosportive / longue sortie vélo', short: 'Cyclosportive', sport: 'bike', taper: 1, minWeeks: [12, 10, 8] },
+  natation: { label: 'Nager une distance (piscine ou eau libre)', short: 'Défi natation', sport: 'swim', taper: 1, minWeeks: [10, 8, 6] },
+  triathlon: { label: 'Faire un triathlon', short: 'Triathlon', sport: 'tri', taper: 1, minWeeks: [14, 12, 10] },
 };
+for (const k of ['5k', '10k', 'semi', 'marathon']) GOALS[k].sport = 'run';
+GOALS.general.sport = null;
+
+export function goalTaper(cfg) {
+  const t = cfg.goal.type;
+  if (t === 'triathlon') return TRI_FORMATS[cfg.goal.format || 'M'].taper;
+  if (t === 'trail') { const km = cfg.goal.distanceKm || 25; return km <= 25 ? 1 : km <= 60 ? 2 : 3; }
+  return GOALS[t].taper;
+}
+function goalMinWeeks(cfg, li) {
+  const t = cfg.goal.type;
+  if (t === 'triathlon') return TRI_FORMATS[cfg.goal.format || 'M'].minWeeks[li];
+  if (t === 'trail') return GOALS.trail.minWeeks[li] + ((cfg.goal.distanceKm || 25) > 45 ? 6 : (cfg.goal.distanceKm || 25) > 25 ? 3 : 0);
+  return GOALS[t].minWeeks[li];
+}
+export function goalLabel(g) {
+  if (!g || g.type === 'general') return 'Forme générale / transformation';
+  const G = GOALS[g.type];
+  if (g.type === 'trail') return `Trail ${g.distanceKm || '?'} km${g.elevation ? ` (${g.elevation} m D+)` : ''}`;
+  if (g.type === 'velo') return `Cyclosportive ${g.distanceKm || '?'} km${g.elevation ? ` (${g.elevation} m D+)` : ''}`;
+  if (g.type === 'natation') return `Natation ${g.meters || '?'} m`;
+  if (g.type === 'triathlon') return `Triathlon ${TRI_FORMATS[g.format || 'M'].label.split(' (')[0]}`;
+  return G.short;
+}
 const LEVEL_IDX = { debutant: 0, intermediaire: 1, confirme: 2 };
 
 export function normalizeProgram(p) {
@@ -411,6 +479,14 @@ export function normalizeProgram(p) {
   out.runs = Math.max(0, Math.min(6, Math.round(Number(out.runs) || 0)));
   if (!LEVELS[out.liftLevel]) out.liftLevel = 'intermediaire';
   if (!LEVELS[out.runLevel]) out.runLevel = 'intermediaire';
+  out.bikes = Math.max(0, Math.min(6, Math.round(Number(out.bikes) || 0)));
+  out.swims = Math.max(0, Math.min(6, Math.round(Number(out.swims) || 0)));
+  if (!LEVELS[out.bikeLevel]) out.bikeLevel = 'intermediaire';
+  if (!LEVELS[out.swimLevel]) out.swimLevel = 'intermediaire';
+  if (out.goal.type === 'triathlon' && !TRI_FORMATS[out.goal.format]) out.goal.format = 'M';
+  if (out.goal.type === 'trail' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 25;
+  if (out.goal.type === 'velo' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 100;
+  if (out.goal.type === 'natation' && !(out.goal.meters > 0)) out.goal.meters = 1500;
   out.weeks = Math.max(4, Math.min(30, Math.round(Number(out.weeks) || 18)));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(out.start || '')) out.start = d.start;
   return out;
@@ -426,28 +502,39 @@ function firstMonday(start) {
 export function programWarnings(p) {
   const cfg = normalizeProgram(p);
   const out = [];
-  const li = LEVEL_IDX[cfg.runLevel];
+  const gs = GOALS[cfg.goal.type].sport;
+  const li = LEVEL_IDX[gs === 'bike' ? cfg.bikeLevel : gs === 'swim' ? cfg.swimLevel : cfg.runLevel];
   const g = GOALS[cfg.goal.type];
   const w1 = firstMonday(cfg.start);
+  const total = cfg.lifts + cfg.runs + cfg.bikes + cfg.swims;
   if (cfg.goal.type !== 'general') {
-    if (!cfg.goal.date) out.push({ level: 'error', text: 'Indique la date de la course.' });
+    if (!cfg.goal.date) out.push({ level: 'error', text: 'Indique la date de ton objectif (course, épreuve…).' });
     else {
       const weeks = Math.floor(diffDays(w1, cfg.goal.date) / 7) + 1;
-      if (cfg.goal.date <= cfg.start || weeks < 4) out.push({ level: 'error', text: 'La date de course doit être au moins 4 semaines après le début.' });
-      else if (weeks < g.minWeeks[li]) out.push({ level: 'warn', text: `Préparation courte : ${weeks} semaines pour un ${g.short.toLowerCase()}. On conseille au moins ${g.minWeeks[li]} semaines à ce niveau. Le plan reste prudent : les sorties longues n’atteindront peut-être pas leur pic idéal.` });
+      if (cfg.goal.date <= cfg.start || weeks < 4) out.push({ level: 'error', text: 'La date de l’objectif doit être au moins 4 semaines après le début.' });
+      else if (weeks < goalMinWeeks(cfg, li)) out.push({ level: 'warn', text: `Préparation courte : ${weeks} semaines pour cet objectif (${goalLabel(cfg.goal).toLowerCase()}). On conseille au moins ${goalMinWeeks(cfg, li)} semaines à ce niveau. Le plan reste prudent : les séances longues n’atteindront peut-être pas leur pic idéal.` });
       if (weeks > 30) out.push({ level: 'warn', text: 'Course dans plus de 30 semaines : le plan couvrira les 30 dernières semaines avant la course.' });
     }
-    if (cfg.runs < 2) out.push({ level: 'error', text: 'Avec un objectif course, prévois au moins 2 séances de course par semaine.' });
+    if (gs === 'run' && cfg.runs < 2) out.push({ level: 'error', text: 'Avec un objectif course, prévois au moins 2 séances de course par semaine.' });
     else if (cfg.goal.type === 'marathon' && cfg.runs < 3) out.push({ level: 'warn', text: 'Pour un marathon, 3 courses par semaine est un minimum raisonnable (4 c’est mieux).' });
+    if (gs === 'bike' && cfg.bikes < 2) out.push({ level: 'error', text: 'Avec un objectif vélo, prévois au moins 2 sorties vélo par semaine.' });
+    if (gs === 'swim' && cfg.swims < 2) out.push({ level: 'error', text: 'Avec un objectif natation, prévois au moins 2 séances de natation par semaine.' });
+    if (gs === 'tri') {
+      for (const [k, lab] of [['swims', 'natation'], ['bikes', 'vélo'], ['runs', 'course']]) {
+        if (cfg[k] === 0) out.push({ level: 'error', text: `Un triathlon demande de la ${lab} : prévois au moins 1 séance (2 c’est mieux).` });
+        else if (cfg[k] < 2) out.push({ level: 'warn', text: `Pour un triathlon, 2 séances de ${lab} par semaine est un minimum raisonnable.` });
+      }
+    }
   }
   if (cfg.runLevel === 'debutant' && cfg.runs > 4) out.push({ level: 'warn', text: 'Pour un coureur débutant, 3 à 4 sorties par semaine suffisent : au-delà, le risque de blessure (tendons, périostite) augmente.' });
-  if (cfg.lifts + cfg.runs > 10) out.push({ level: 'warn', text: `${cfg.lifts + cfg.runs} séances par semaine, c’est très exigeant : plusieurs journées doubles et peu de récupération.` });
-  if (cfg.lifts + cfg.runs === 0) out.push({ level: 'error', text: 'Choisis au moins une séance par semaine.' });
+  if (total > 10) out.push({ level: 'warn', text: `${total} séances par semaine, c’est très exigeant : plusieurs journées doubles et peu de récupération.` });
+  if (total > 14) out.push({ level: 'error', text: 'Au-delà de 14 séances par semaine, le programme ne peut pas être réparti raisonnablement.' });
+  if (total === 0) out.push({ level: 'error', text: 'Choisis au moins une séance par semaine.' });
   return out;
 }
 
 function isClassic(cfg) {
-  return cfg.start === DEFAULT_PROGRAM.start && cfg.weeks === 18 && cfg.lifts === 5 && cfg.runs === 3
+  return cfg.start === DEFAULT_PROGRAM.start && cfg.weeks === 18 && cfg.lifts === 5 && cfg.runs === 3 && cfg.bikes === 0 && cfg.swims === 0
     && cfg.goal.type === 'general' && cfg.liftLevel === 'intermediaire' && cfg.runLevel === 'intermediaire';
 }
 
@@ -509,7 +596,15 @@ export function previewProgram(cfgInput, currentSettings) {
     const sl = RUNS[n]?.SL;
     if (sl && !sl.isTest) maxSL = Math.max(maxSL, sl.blocks.reduce((a, b) => a + (b.steady?.min || 0), 0) + (sl.warmup?.min || 0));
   }
+  let maxBL = 0, maxNL = 0;
+  for (const n of weekNums) {
+    const bl = RUNS[n]?.BL;
+    if (bl) maxBL = Math.max(maxBL, bl.blocks.reduce((a, b) => a + (b.zone !== 'X' ? b.steady?.min || 0 : 0), 0) + (bl.warmup?.min || 0));
+    const nl = RUNS[n]?.NL;
+    if (nl) maxNL = Math.max(maxNL, nl.blocks.reduce((a, b) => a + (b.steady?.m || 0) + (b.reps ? b.reps * (b.work?.m || 0) : 0), 0));
+  }
   const out = {
+    maxBL, maxNL,
     start: START, week1: WEEK1, end: END, weeks: WEEKS_COUNT, template: tpl,
     deloads: weekNums.filter((n) => WEEKS[n].type === 'deload' || WEEKS[n].type === 'taper'),
     tests: weekNums.filter((n) => WEEKS[n].testRun || WEEKS[n].type === 'test'),
@@ -641,8 +736,29 @@ function tempo(goal, i, lvl) {
   const m = Math.min(35, (lvl === 0 ? 12 : 20) + i * 3);
   return intervals('Q2', 'Tempo', `Tempo · ${m} min`, 'Allure tempo en continu : endurance à allure soutenue mais contrôlée.', [{ steady: { min: m }, zone: 'M', label: 'Bloc continu' }]);
 }
-function raceSession(goal, target) {
+function raceSession(goal, target, cfg) {
   const g = GOALS[goal];
+  if (goal === 'trail') {
+    const km = cfg.goal.distanceKm || 25;
+    return {
+      kind: 'RACE', type: 'Trail', isTest: true, isRace: true, title: `Jour J · Trail ${km} km${cfg.goal.elevation ? ` · ${cfg.goal.elevation} m D+` : ''}`,
+      objective: 'Le jour J : gère ton effort à la sensation, marche dans les montées raides, mange et bois régulièrement.',
+      warmup: { min: 10, text: '10 min de footing très lent.' }, blocks: [{ race: { km }, label: `Trail ${km} km`, target }],
+      cooldown: { min: 10, text: 'Marche, hydratation, et profite.' },
+      notes: 'Ravitaille-toi toutes les 30-45 min (eau + glucides). Pars plus lentement que tu ne le penses : le dénivelé se paie en fin de course.',
+    };
+  }
+  if (goal === 'triathlon') {
+    const f = TRI_FORMATS[cfg.goal.format || 'M'];
+    return {
+      sport: 'tri', kind: 'RACE', type: 'Triathlon', isTest: true, isRace: true, title: `Jour J · Triathlon ${f.label.split(' (')[0]}`,
+      objective: 'Natation, vélo, course : régularité sur les trois disciplines et transitions sans précipitation.',
+      warmup: { min: 10, text: '10 min de footing léger et quelques mouvements d’épaules, puis échauffement dans l’eau si possible.' },
+      blocks: [{ race: { m: f.swim }, label: `Natation ${f.swim} m` }, { race: { km: f.bike }, label: `Vélo ${f.bike} km` }, { race: { km: f.run }, label: `Course ${f.run} km` }],
+      cooldown: { min: 10, text: 'Marche, hydratation, et profite.' },
+      notes: 'Prépare ton parc la veille (liste : combinaison, lunettes, bonnet, casque, chaussures, dossard, gels). Mange sur le vélo, pas pendant la course à pied.',
+    };
+  }
   return {
     kind: 'RACE', type: g.short, isTest: true, isRace: true, title: `Jour J · ${g.short}`,
     objective: 'Le jour pour lequel tu t’es entraîné. Pars à ton allure, pas à celle des autres.',
@@ -658,7 +774,16 @@ function generate(cfg, race) {
   const goal = race ? cfg.goal.type : 'general';
   const G = GOALS[goal];
   const lvlRun = LEVEL_IDX[cfg.runLevel];
-  const taper = race ? G.taper : 0;
+  const taper = race ? goalTaper(cfg) : 0;
+  const tri = goal === 'triathlon' ? TRI_FORMATS[cfg.goal.format || 'M'] : null;
+  // objectif utilisé pour les séances de course à pied
+  const runGoal = GOALS[goal]?.sport === 'run' ? goal : tri ? (tri.run <= 10 ? '10k' : tri.run <= 22 ? 'semi' : 'marathon') : 'general';
+  const runPeaks = (() => {
+    if (goal === 'trail') { const km = cfg.goal.distanceKm || 25; return { sl: km <= 20 ? [90, 105, 120] : km <= 45 ? [150, 180, 210] : [180, 225, 270], ef: [45, 55, 65] }; }
+    if (tri) { const idx = ['S', 'M', 'L', 'XL'].indexOf(cfg.goal.format || 'M'); return { sl: [[50, 60, 70], [65, 75, 90], [90, 105, 120], [120, 150, 165]][idx], ef: [40, 45, 50] }; }
+    const GG = GOALS[runGoal];
+    return { sl: GG.slPeak, ef: GG.efPeak };
+  })();
   // ---- types de semaines
   const types = {};
   for (let n = 1; n <= N; n++) {
@@ -673,7 +798,7 @@ function generate(cfg, race) {
       if (n % 8 === 4 && (!race || N - n >= taper + 2)) testRun = true;
       if (!race && n % 12 === 0 && N - n >= 4) type = 'test';
     }
-    types[n] = { type, testRun };
+    types[n] = { type, testRun: testRun && cfg.runs > 0 };
   }
   // ---- phases musculation (blocs de 4 semaines)
   const blocsCount = Math.ceil(N / 4);
@@ -697,7 +822,7 @@ function generate(cfg, race) {
     let classicWeek;
     let note;
     let title;
-    if (type === 'race' || type === 'taper') { classicWeek = 16; title = type === 'race' ? 'Semaine de course' : 'Affûtage'; note = GENERIC_NOTES[type]; }
+    if (type === 'race' || type === 'taper') { classicWeek = 16; title = type === 'race' ? (GOALS[cfg.goal.type]?.sport === 'run' ? 'Semaine de course' : 'Semaine de l’objectif') : 'Affûtage'; note = GENERIC_NOTES[type]; }
     else if (type === 'test') { classicWeek = n === N ? 18 : 12; title = n === N ? 'Tests finaux' : 'Récupération + tests'; note = GENERIC_NOTES.test; }
     else if (type === 'peak') { classicWeek = 17; title = 'Pic'; note = GENERIC_NOTES.peak; }
     else if (type === 'deload') { classicWeek = PHASE_WEEKS[phase][3]; title = testRun ? 'Récupération + test 5 km' : 'Récupération'; note = testRun ? GENERIC_NOTES.deloadTest : GENERIC_NOTES.deload; }
@@ -712,7 +837,7 @@ function generate(cfg, race) {
     if (blocKey !== currentBlocKey) {
       blocIdx += 1;
       currentBlocKey = blocKey;
-      const name = blocKey === 'taper' ? 'Affûtage & course' : blocKey === 'final' ? 'Pic & bilan' : (cfg.lifts > 0 ? PHASE_NAMES[phase] : RUN_PHASE_NAMES[runPhaseOf(n)]);
+      const name = blocKey === 'taper' ? (GOALS[cfg.goal.type]?.sport === 'run' ? 'Affûtage & course' : 'Affûtage & jour J') : blocKey === 'final' ? 'Pic & bilan' : (cfg.lifts > 0 ? PHASE_NAMES[phase] : RUN_PHASE_NAMES[runPhaseOf(n)]);
       const goalTxt = blocKey === 'taper' ? BLOC_GOALS.taper : blocKey === 'final' ? BLOC_GOALS.final : (cfg.lifts > 0 ? BLOC_GOALS[phase] : BLOC_GOALS[runPhaseOf(n)]);
       blocs[blocIdx] = { name, weeks: [n, n], color: BLOC_COLORS[(blocIdx - 1) % BLOC_COLORS.length], goal: goalTxt };
     } else blocs[blocIdx].weeks[1] = n;
@@ -731,8 +856,8 @@ function generate(cfg, race) {
     const buildWeeks = [];
     for (let n = 1; n <= N; n++) if (types[n].type === 'build' || types[n].type === 'peak') buildWeeks.push(n);
     const K = buildWeeks.length;
-    const slStart = [30, 45, 60][lvlRun], slPeak = G.slPeak[lvlRun];
-    const efStart = [20, 30, 40][lvlRun], efPeak = G.efPeak[lvlRun];
+    const slStart = [30, 45, 60][lvlRun], slPeak = runPeaks.sl[lvlRun];
+    const efStart = [20, 30, 40][lvlRun], efPeak = runPeaks.ef[lvlRun];
     let prevSL = slStart, prevEF = efStart, peakSL = slStart;
     const counters = { base: 0, build: 0, specific: 0, tempo: 0 };
     for (let n = 1; n <= N; n++) {
@@ -766,46 +891,165 @@ function generate(cfg, race) {
           if (!race && type === 'test' && n === N) { w.SL = test5k('SL', { title: 'Test final 5 km', objective: 'Le test qui conclut ton programme : compare-le à tes tests précédents.' }); continue; }
           if (cfg.runs === 1 && testRun) { w.SL = test5k('SL'); continue; }
           let finish = 0, zone = 'M';
-          if (ph === 'specific' && (type === 'build' || type === 'peak')) {
-            if (goal === 'marathon') { finish = n % 2 === 0 ? Math.min(60, r5(slMin * 0.3)) : 0; zone = 'M'; }
-            else if (goal === 'semi') { finish = n % 2 === 0 ? Math.min(25, r5(slMin * 0.2)) : 0; zone = 'HM'; }
-            else if (goal === 'general') { finish = n % 2 === 1 ? Math.min(20, r5(slMin * 0.2)) : 0; zone = 'M'; }
+          if (ph === 'specific' && (type === 'build' || type === 'peak') && goal !== 'trail') {
+            if (runGoal === 'marathon') { finish = n % 2 === 0 ? Math.min(60, r5(slMin * 0.3)) : 0; zone = 'M'; }
+            else if (runGoal === 'semi') { finish = n % 2 === 0 ? Math.min(25, r5(slMin * 0.2)) : 0; zone = 'HM'; }
+            else if (runGoal === 'general') { finish = n % 2 === 1 ? Math.min(20, r5(slMin * 0.2)) : 0; zone = 'M'; }
           }
-          const sl = slRun(Math.max(25, slMin), { finish, zone, goal, objective: deb ? 'Sortie longue tranquille : la marche est autorisée si besoin, l’important est la durée.' : undefined });
+          const sl = slRun(Math.max(25, slMin), { finish, zone, goal: runGoal, objective: deb ? 'Sortie longue tranquille : la marche est autorisée si besoin, l’important est la durée.' : undefined });
           if (type === 'taper') sl.objective = 'Sortie longue raccourcie : garder les sensations sans fatigue.';
+          if (goal === 'trail') {
+            const km = cfg.goal.distanceKm || 25, dplus = cfg.goal.elevation || 0;
+            const perHour = Math.max(150, Math.min(600, Math.round(((dplus / km) * 7) / 50) * 50 || 200));
+            sl.type = 'Sortie longue trail';
+            sl.title = sl.title.replace('Sortie longue', 'Sortie longue trail');
+            sl.notes = `Sur sentiers vallonnés : vise environ ${perHour} m de D+ par heure, marche dans les montées raides (comme en course) et travaille les descentes. Emporte eau et nourriture. ${sl.notes || ''}`;
+          }
           w.SL = sl;
         } else if (kind === 'Q') {
           if (testRun || (type === 'test' && n !== N)) { w.Q = test5k('Q'); continue; }
-          if (type === 'race') { w.Q = intervals('Q', 'Rappel', 'Rappel · 4 × 1 min allure course', 'Garder du tonus sans fatigue avant la course.', R(4, { min: 1 }, { min: 2 }, goal === 'marathon' ? 'M' : goal === 'semi' ? 'HM' : 'I'), { warmup: { min: 12, text: '12 min de footing facile.' }, cooldown: { min: 8, text: '8 min de footing très lent.' } }); continue; }
+          if (type === 'race') { w.Q = intervals('Q', 'Rappel', 'Rappel · 4 × 1 min allure course', 'Garder du tonus sans fatigue avant la course.', R(4, { min: 1 }, { min: 2 }, runGoal === 'marathon' ? 'M' : runGoal === 'semi' ? 'HM' : 'I'), { warmup: { min: 12, text: '12 min de footing facile.' }, cooldown: { min: 8, text: '8 min de footing très lent.' } }); continue; }
           if (!race && type === 'test' && n === N) { w.Q = intervals('Q', 'Rappel', 'Rappel · 4 × 1 min', 'Garder du tonus avant le test final.', R(4, { min: 1 }, { min: 2 }, 'I')); continue; }
           if (type === 'deload') { w.Q = intervals('Q', 'Fartlek', 'Fartlek léger · 6 × 1 min', 'Garder du rythme pendant la semaine allégée.', R(6, { min: 1 }, { sec: 90 }, 'T')); continue; }
-          if (type === 'taper') { w.Q = specificQuality(goal, counters.specific++, lvlRun); continue; }
+          if (goal === 'trail') { w.Q = trailQuality('Q', type === 'taper' ? 'specific' : ph, counters[ph === 'base' ? 'base' : ph === 'build' ? 'build' : 'specific']++, lvlRun, R, intervals); continue; }
+          if (type === 'taper') { w.Q = specificQuality(runGoal, counters.specific++, lvlRun); continue; }
           if (ph === 'base') w.Q = baseQuality(counters.base++, lvlRun);
           else if (ph === 'build') w.Q = buildQuality(counters.build++, lvlRun);
-          else w.Q = specificQuality(goal, counters.specific++, lvlRun);
+          else w.Q = specificQuality(runGoal, counters.specific++, lvlRun);
         } else if (kind === 'Q2') {
           if (type === 'deload' || type === 'race' || type === 'test' || ph === 'base') { w.Q2 = efRun('Q2', Math.max(20, efMin), {}); w.Q2.type = 'Endurance fondamentale'; continue; }
-          w.Q2 = tempo(goal, counters.tempo++, lvlRun);
+          w.Q2 = goal === 'trail' ? trailQuality('Q2', 'build', counters.tempo++ + 1, lvlRun, R, intervals) : tempo(runGoal, counters.tempo++, lvlRun);
         }
       }
-      if (type === 'race') w.RACE = raceSession(goal, cfg.goal.targetTime || null);
+      if (type === 'race' && (GOALS[goal]?.sport === 'run' || goal === 'triathlon')) w.RACE = raceSession(goal, cfg.goal.targetTime || null, cfg);
       runs[n] = w;
+    }
+  }
+  if (race && goal === 'triathlon' && !kinds.length) {
+    runs[N] = runs[N] || {};
+    runs[N].RACE = raceSession(goal, cfg.goal.targetTime || null, cfg);
+  }
+
+  // ---- vélo
+  const bikeKinds = { 0: [], 1: ['BL'], 2: ['BQ', 'BL'], 3: ['BE', 'BQ', 'BL'], 4: ['BE', 'BQ', 'BE2', 'BL'], 5: ['BE', 'BQ', 'BE2', 'BQ2', 'BL'], 6: ['BE', 'BQ', 'BE2', 'BQ2', 'BE3', 'BL'] }[cfg.bikes];
+  if (bikeKinds.length) {
+    const li = LEVEL_IDX[cfg.bikeLevel];
+    const bikeGoal = goal === 'velo' ? 'velo' : tri ? 'triathlon' : 'general';
+    let blPeak = [90, 120, 150][li];
+    if (goal === 'velo') { const dur = ((cfg.goal.distanceKm || 100) / [22, 26, 30][li]) * 60; blPeak = Math.max(blPeak, Math.min(300, r5(dur * 0.8))); }
+    if (tri) blPeak = [[60, 75, 90], [90, 120, 150], [180, 210, 240], [240, 300, 330]][['S', 'M', 'L', 'XL'].indexOf(cfg.goal.format || 'M')][li];
+    const blStart = [45, 60, 90][li], beStart = [40, 50, 60][li], bePeak = [60, 75, 90][li];
+    const buildWeeks = []; for (let n = 1; n <= N; n++) if (types[n].type === 'build' || types[n].type === 'peak') buildWeeks.push(n);
+    const K = buildWeeks.length;
+    let prevBL = blStart, prevBE = beStart, peakBL = blStart;
+    const cnt = { base: 0, build: 0, specific: 0 };
+    for (let n = 1; n <= N; n++) {
+      const { type } = types[n];
+      const ph = weeks[n].runPhase;
+      const w = runs[n] || (runs[n] = {});
+      let bl, be;
+      if (type === 'build' || type === 'peak') {
+        const p = K > 1 ? buildWeeks.indexOf(n) / (K - 1) : 1;
+        bl = Math.min(r5(blStart + (blPeak - blStart) * p), r5(prevBL * 1.15 + 10));
+        be = Math.min(r5(beStart + (bePeak - beStart) * p), r5(prevBE * 1.15 + 5));
+        prevBL = bl; prevBE = be; peakBL = Math.max(peakBL, bl);
+      } else if (type === 'taper') { bl = r5(peakBL * (N - n >= 2 ? 0.7 : 0.55)); be = r5(prevBE * 0.8); }
+      else if (type === 'race') { bl = 0; be = r5(Math.min(45, prevBE * 0.6)); }
+      else { bl = r5(prevBL * 0.7); be = r5(prevBE * 0.8); }
+      for (const kind of bikeKinds) {
+        if (kind.startsWith('BE')) w[kind] = bikeEndurance(kind, Math.max(30, be), { cadence: ph === 'base' && kind === 'BE' });
+        else if (kind === 'BL') {
+          if (type === 'race') continue;
+          const finish = ph === 'specific' && (type === 'build' || type === 'peak') && bikeGoal !== 'general' && n % 2 === 0 ? Math.min(45, r5(bl * 0.25)) : 0;
+          const brick = tri && ph !== 'base' && (type === 'build' || type === 'peak') ? Math.min(30, 10 + 5 * cnt.specific) : 0;
+          w.BL = bikeLong(Math.max(30, bl), { finish, brick });
+        } else if (kind.startsWith('BQ')) {
+          if (type === 'deload' || type === 'race' || type === 'test') { w[kind] = bikeEndurance(kind, Math.max(30, be)); continue; }
+          const key = type === 'taper' ? 'specific' : ph;
+          w[kind] = bikeQuality(kind, key, cnt[key]++ + (kind === 'BQ2' ? 1 : 0), li, bikeGoal);
+        }
+      }
+      if (type === 'race' && goal === 'velo') {
+        const km = cfg.goal.distanceKm || 100;
+        w.BRACE = { sport: 'bike', kind: 'BRACE', type: 'Cyclosportive', isTest: true, isRace: true, title: `Jour J · ${km} km${cfg.goal.elevation ? ` · ${cfg.goal.elevation} m D+` : ''}`,
+          objective: 'Le jour J : roule à ton rythme, mange et bois régulièrement, garde des forces pour la fin.',
+          warmup: { min: 10, text: '10 min faciles avant le départ.' }, blocks: [{ race: { km }, label: `${km} km`, target: cfg.goal.targetTime || null }], cooldown: null,
+          notes: 'Un bidon par heure, 60 g de glucides par heure dès la première heure. Dans les cols, reste en zone tempo au début.' };
+      }
+    }
+  }
+
+  // ---- natation
+  const swimKinds = { 0: [], 1: ['NE'], 2: ['NE', 'NQ'], 3: ['NE', 'NQ', 'NL'], 4: ['NE', 'NQ', 'NE2', 'NL'], 5: ['NE', 'NQ', 'NE2', 'NQ2', 'NL'], 6: ['NE', 'NQ', 'NE2', 'NQ2', 'NE3', 'NL'] }[cfg.swims];
+  if (swimKinds.length) {
+    const li = LEVEL_IDX[cfg.swimLevel];
+    const neStart = [800, 1500, 2200][li], nePeak = [1500, 2500, 3200][li];
+    let nlPeak = [1000, 2000, 3000][li];
+    if (goal === 'natation') nlPeak = Math.max(800, Math.min(6000, Math.round(((cfg.goal.meters || 1500) * 1.1) / 100) * 100));
+    if (tri) nlPeak = Math.round(([1200, 2000, 2600, 4000][['S', 'M', 'L', 'XL'].indexOf(cfg.goal.format || 'M')] * [0.8, 1, 1.1][li]) / 100) * 100;
+    const nlStart = Math.min(nlPeak, [600, 1200, 1800][li]);
+    const buildWeeks = []; for (let n = 1; n <= N; n++) if (types[n].type === 'build' || types[n].type === 'peak') buildWeeks.push(n);
+    const K = buildWeeks.length;
+    const cnt = { base: 0, build: 0, specific: 0 };
+    let prevNE = neStart, prevNL = nlStart, peakNL = nlStart;
+    const openWater = goal === 'natation' || !!tri;
+    for (let n = 1; n <= N; n++) {
+      const { type } = types[n];
+      const ph = weeks[n].runPhase;
+      const w = runs[n] || (runs[n] = {});
+      let ne, nl;
+      if (type === 'build' || type === 'peak') {
+        const p = K > 1 ? buildWeeks.indexOf(n) / (K - 1) : 1;
+        ne = Math.min(Math.round((neStart + (nePeak - neStart) * p) / 100) * 100, Math.round((prevNE * 1.15 + 100) / 100) * 100);
+        nl = Math.min(Math.round((nlStart + (nlPeak - nlStart) * p) / 100) * 100, Math.round((prevNL * 1.2 + 100) / 100) * 100);
+        prevNE = ne; prevNL = nl; peakNL = Math.max(peakNL, nl);
+      } else if (type === 'taper') { ne = Math.round((prevNE * 0.75) / 100) * 100; nl = Math.round((peakNL * 0.7) / 100) * 100; }
+      else { ne = Math.round((prevNE * 0.75) / 100) * 100; nl = Math.round((prevNL * 0.7) / 100) * 100; }
+      for (const kind of swimKinds) {
+        if (kind.startsWith('NE')) w[kind] = swimEndurance(kind, Math.max(600, ne), li);
+        else if (kind === 'NL') { if (type !== 'race') w.NL = swimLong(Math.max(400, nl), { openWater }); }
+        else {
+          if (type === 'deload' || type === 'race' || type === 'test') { w[kind] = swimEndurance(kind, Math.max(600, ne), li); continue; }
+          const key = type === 'taper' ? 'specific' : ph;
+          w[kind] = swimQuality(kind, key, cnt[key]++ + (kind === 'NQ2' ? 1 : 0), li);
+        }
+      }
+      if (type === 'race' && goal === 'natation') {
+        const m = cfg.goal.meters || 1500;
+        w.NRACE = { sport: 'swim', kind: 'NRACE', type: 'Défi natation', isTest: true, isRace: true, title: `Jour J · ${m} m`,
+          objective: 'Le jour J : départ calme, allure régulière, respiration posée.', warmup: { m: 200, text: '200 m faciles si possible.' },
+          blocks: [{ race: { m }, label: `${m} m`, target: cfg.goal.targetTime || null }], cooldown: { m: 100, text: '100 m très souples.' },
+          notes: 'En eau libre : repère des points fixes pour t’orienter et place-toi sur le côté au départ.' };
+      }
     }
   }
 
   // ---- semaine type
   const liftKeys = LIFT_SPLITS[cfg.lifts];
-  const template = schedule(liftKeys, kinds);
+  let template;
+  if (cfg.bikes || cfg.swims) {
+    const sessions = [
+      ...liftKeys.map((key) => ({ sport: 'lift', key })),
+      ...kinds.map((key) => ({ sport: 'run', key })),
+      ...(({ 0: [], 1: ['BL'], 2: ['BQ', 'BL'], 3: ['BE', 'BQ', 'BL'], 4: ['BE', 'BQ', 'BE2', 'BL'], 5: ['BE', 'BQ', 'BE2', 'BQ2', 'BL'], 6: ['BE', 'BQ', 'BE2', 'BQ2', 'BE3', 'BL'] })[cfg.bikes]).map((key) => ({ sport: 'bike', key })),
+      ...(({ 0: [], 1: ['NE'], 2: ['NE', 'NQ'], 3: ['NE', 'NQ', 'NL'], 4: ['NE', 'NQ', 'NE2', 'NL'], 5: ['NE', 'NQ', 'NE2', 'NQ2', 'NL'], 6: ['NE', 'NQ', 'NE2', 'NQ2', 'NE3', 'NL'] })[cfg.swims]).map((key) => ({ sport: 'swim', key })),
+    ];
+    template = scheduleMulti(sessions, LEG_KEYS).template;
+  } else {
+    template = schedule(liftKeys, kinds);
+  }
   const rationale = [
     'Les séances sont réparties pour qu’une séance de jambes ne tombe jamais la veille d’une course intense (qualité ou sortie longue) quand c’est possible.',
     'La sortie longue est placée le week-end, la séance de qualité en milieu de semaine.',
-    cfg.lifts + cfg.runs <= 7 ? 'Au moins un jour de repos complet par semaine.' : 'Avec autant de séances, certaines journées sont doubles : fais la course en premier si c’est une séance de qualité, ou sépare-les d’au moins 6 h.',
+    cfg.lifts + cfg.runs + cfg.bikes + cfg.swims <= 7 ? 'Au moins un jour de repos complet par semaine.' : 'Avec autant de séances, certaines journées sont doubles : fais d’abord la séance la plus importante (qualité ou sortie longue), ou sépare-les d’au moins 6 h.',
+    cfg.swims ? 'La natation sollicite peu les jambes : elle peut se placer un jour de musculation ou de récupération.' : null,
+    tri ? 'Le week-end, la sortie longue vélo est souvent suivie d’un court enchaînement en course à pied, pour habituer les jambes à la transition.' : null,
     'Une semaine allégée toutes les 4 semaines (−10 % de charge, moins de volume).',
-    race ? `Affûtage de ${G.taper} semaine${G.taper > 1 ? 's' : ''} avant la course, sans séance de jambes lourde les 3 derniers jours.` : 'Tests chrono réguliers pour recalculer tes allures, tests de force en fin de programme.',
-  ];
+    race ? `Affûtage de ${taper} semaine${taper > 1 ? 's' : ''} avant l’objectif, sans séance de jambes lourde les 3 derniers jours.` : 'Tests chrono réguliers pour recalculer tes allures, tests de force en fin de programme.',
+  ].filter(Boolean);
   const DAYN = { 1: 'lundi', 2: 'mardi', 3: 'mercredi', 4: 'jeudi', 5: 'vendredi', 6: 'samedi', 0: 'dimanche' };
   for (const [wd, t] of Object.entries(template)) {
-    if (t.lift && t.run && LEG_KEYS.has(t.lift)) rationale.push(`Le ${DAYN[wd]}, jambes et course tombent le même jour (inévitable avec ce nombre de séances) : fais la course le matin et la musculation le soir, ou garde la musculation légère.`);
+    if (t.lift && (t.run || t.bike) && LEG_KEYS.has(t.lift)) rationale.push(`Le ${DAYN[wd]}, jambes et ${t.run ? 'course' : 'vélo'} tombent le même jour (inévitable avec ce nombre de séances) : fais l’endurance le matin et la musculation le soir, ou garde la musculation légère.`);
   }
   return { weeks, runs, blocs, template, rationale };
 }

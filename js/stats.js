@@ -7,12 +7,14 @@ import { state, foodByDate, runsByDate, workoutsByDate } from './store.js';
 import { START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, dayPlan, weekDates, weekOf, weekEnd, prescription, inProgram, RUNS, configureProgram, PROGRAM, LEVEL_VDOT, GOALS } from './program.js';
 import { computeTargets, dayNutrition, nutritionRespected, trend, trendAt } from './nutrition.js';
 import { EXERCISES, SESSIONS } from './exercises.js';
-import { runningReference } from './running.js';
+import { runningReference, SWIM_LEVEL_CSS } from './running.js';
 import { addDays, todayISO, diffDays, mean, round, sum, fmtNum, clamp, fmtDate } from './util.js';
 
 export const TASK_LABELS = {
   lift: 'Musculation terminée',
   run: 'Course terminée',
+  bike: 'Vélo terminé',
+  swim: 'Natation terminée',
   steps: 'Objectif de pas atteint',
   kcal: 'Calories renseignées',
   nutrition: 'Objectifs nutritionnels respectés',
@@ -44,7 +46,14 @@ export function buildCtx(today = todayISO()) {
   ctx.runRef = runningReference(settings, [...state.runs.values()]);
   // VDOT servant seulement à estimer durées et distances des séances (pas à afficher des allures)
   ctx.planVdot = ctx.runRef?.vdot || LEVEL_VDOT[PROGRAM?.runLevel || 'intermediaire'];
+  ctx.swimCss = settings.swim?.css > 40 ? settings.swim.css : SWIM_LEVEL_CSS[PROGRAM?.swimLevel || 'intermediaire'];
+  ctx.totalsOpts = { vdot: ctx.planVdot, css: ctx.swimCss };
   return ctx;
+}
+
+// Sport d'une activité enregistrée (les anciennes courses n'ont pas de champ sport).
+export function activitySport(a) {
+  return a.sport === 'bike' || a.sport === 'swim' ? a.sport : 'run';
 }
 
 // ------------------------------------------------------------------ journée
@@ -52,7 +61,13 @@ function autoTask(key, iso, plan, ctx, day, nut) {
   const s = ctx.settings;
   switch (key) {
     case 'lift': return (ctx.workouts.get(iso) || []).some((w) => w.status === 'done');
-    case 'run': return (ctx.runs.get(iso) || []).length > 0;
+    case 'run': {
+      const acts = ctx.runs.get(iso) || [];
+      if (plan.runSpec?.sport === 'tri') return acts.length > 0;
+      return acts.some((a) => activitySport(a) === 'run');
+    }
+    case 'bike': return (ctx.runs.get(iso) || []).some((a) => activitySport(a) === 'bike');
+    case 'swim': return (ctx.runs.get(iso) || []).some((a) => activitySport(a) === 'swim');
     case 'steps': return (day?.steps || 0) >= s.steps.goal;
     case 'kcal': return nut.kcal > 0;
     case 'nutrition': return nutritionRespected(nut, ctx.targets, s.nutrition.kcalTolerance);
@@ -124,10 +139,21 @@ export function weekSummary(n, ctx) {
   const runsPlanned = statuses.filter((s) => s.plan.run).length;
   const liftsDone = statuses.filter((s) => s.items.find((i) => i.key === 'lift')?.done).length;
   const runsDone = statuses.filter((s) => s.items.find((i) => i.key === 'run')?.done).length;
+  const bikesPlanned = statuses.filter((s) => s.plan.bike).length;
+  const bikesDone = statuses.filter((s) => s.items.find((i) => i.key === 'bike')?.done).length;
+  const swimsPlanned = statuses.filter((s) => s.plan.swim).length;
+  const swimsDone = statuses.filter((s) => s.items.find((i) => i.key === 'swim')?.done).length;
+  let bikeKm = 0, swimM = 0, cardioSec = 0;
   let volume = 0, hardSets = 0, km = 0, runSec = 0;
   for (const d of dates) {
     for (const w of ctx.workouts.get(d) || []) { const v = workoutVolume(w); volume += v.vol; hardSets += v.sets; }
-    for (const r of ctx.runs.get(d) || []) { km += r.distanceKm || 0; runSec += r.durationS || 0; }
+    for (const r of ctx.runs.get(d) || []) {
+      const sp = activitySport(r);
+      cardioSec += r.durationS || 0;
+      if (sp === 'run') { km += r.distanceKm || 0; runSec += r.durationS || 0; }
+      else if (sp === 'bike') bikeKm += r.distanceKm || 0;
+      else swimM += (r.distanceKm || 0) * 1000;
+    }
   }
   const stepsVals = dates.map((d) => ctx.days.get(d)?.steps).filter((v) => v > 0);
   const kcalVals = statuses.map((s) => s.nut.kcal).filter((v) => v > 0);
@@ -148,7 +174,9 @@ export function weekSummary(n, ctx) {
     reussies: counted.filter((s) => s.status === 'reussie').length,
     partielles: counted.filter((s) => s.status === 'partielle').length,
     nonRealisees: counted.filter((s) => s.status === 'non_realisee').length,
-    liftsPlanned, liftsDone, runsPlanned, runsDone,
+    liftsPlanned, liftsDone, runsPlanned, runsDone, bikesPlanned, bikesDone, swimsPlanned, swimsDone,
+    cardioPlanned: runsPlanned + bikesPlanned + swimsPlanned, cardioDone: runsDone + bikesDone + swimsDone,
+    bikeKm: round(bikeKm, 1), swimM: Math.round(swimM), cardioSec,
     volume: Math.round(volume), hardSets, km: round(km, 1), runSec,
     avgSteps: stepsVals.length ? Math.round(mean(stepsVals)) : null, stepsDays: stepsVals.length,
     stepsGoalDays: stepsVals.filter((v) => v >= ctx.settings.steps.goal).length,
@@ -170,10 +198,14 @@ export function globalStats(ctx) {
   const upToToday = all.filter((s) => s.iso <= ctx.today);
   const liftsPlanned = upToToday.filter((s) => s.plan.lift).length;
   const runsPlanned = upToToday.filter((s) => s.plan.run).length;
-  let liftsDone = 0, runsDone = 0;
+  let liftsDone = 0, runsDone = 0, bikesDone = 0, swimsDone = 0;
+  const bikesPlanned = upToToday.filter((s) => s.plan.bike).length;
+  const swimsPlanned = upToToday.filter((s) => s.plan.swim).length;
   for (const s of upToToday) {
     if (s.items.find((i) => i.key === 'lift')?.done) liftsDone++;
     if (s.items.find((i) => i.key === 'run')?.done) runsDone++;
+    if (s.items.find((i) => i.key === 'bike')?.done) bikesDone++;
+    if (s.items.find((i) => i.key === 'swim')?.done) swimsDone++;
   }
   // séries : journées réussies consécutives
   let best = 0, cur = 0;
@@ -194,11 +226,15 @@ export function globalStats(ctx) {
     reussies: counted.filter((s) => s.status === 'reussie').length,
     partielles: counted.filter((s) => s.status === 'partielle').length,
     nonRealisees: counted.filter((s) => s.status === 'non_realisee').length,
-    liftsPlanned, liftsDone, runsPlanned, runsDone,
+    liftsPlanned, liftsDone, runsPlanned, runsDone, bikesPlanned, bikesDone, swimsPlanned, swimsDone,
+    cardioPlanned: runsPlanned + bikesPlanned + swimsPlanned, cardioDone: runsDone + bikesDone + swimsDone,
+    totalCardioPlanned: all.filter((s) => s.plan.run).length + all.filter((s) => s.plan.bike).length + all.filter((s) => s.plan.swim).length,
     totalLiftsPlanned: all.filter((s) => s.plan.lift).length,
     totalRunsPlanned: all.filter((s) => s.plan.run).length,
     streak: current, bestStreak: best,
-    km: round(sum([...state.runs.values()].map((r) => r.distanceKm || 0)), 1),
+    km: round(sum([...state.runs.values()].filter((r) => activitySport(r) === 'run').map((r) => r.distanceKm || 0)), 1),
+    bikeKm: round(sum([...state.runs.values()].filter((r) => activitySport(r) === 'bike').map((r) => r.distanceKm || 0)), 1),
+    swimKm: round(sum([...state.runs.values()].filter((r) => activitySport(r) === 'swim').map((r) => r.distanceKm || 0)), 1),
     totalSteps: sum([...state.days.values()].filter((d) => inProgram(d.date)).map((d) => d.steps || 0)),
   };
 }
@@ -379,8 +415,10 @@ export function recoveryScore(iso, ctx) {
 // ------------------------------------------------------------------ objectifs hebdo
 export function weekGoals(sum_, ctx) {
   const g = [];
-  g.push({ label: 'Séances de musculation', value: sum_.liftsDone, target: sum_.liftsPlanned, ok: sum_.liftsDone >= sum_.liftsPlanned });
-  g.push({ label: 'Séances de course', value: sum_.runsDone, target: sum_.runsPlanned, ok: sum_.runsDone >= sum_.runsPlanned });
+  if (sum_.liftsPlanned) g.push({ label: 'Séances de musculation', value: sum_.liftsDone, target: sum_.liftsPlanned, ok: sum_.liftsDone >= sum_.liftsPlanned });
+  if (sum_.runsPlanned) g.push({ label: 'Séances de course', value: sum_.runsDone, target: sum_.runsPlanned, ok: sum_.runsDone >= sum_.runsPlanned });
+  if (sum_.bikesPlanned) g.push({ label: 'Séances de vélo', value: sum_.bikesDone, target: sum_.bikesPlanned, ok: sum_.bikesDone >= sum_.bikesPlanned });
+  if (sum_.swimsPlanned) g.push({ label: 'Séances de natation', value: sum_.swimsDone, target: sum_.swimsPlanned, ok: sum_.swimsDone >= sum_.swimsPlanned });
   g.push({ label: `Jours à ${fmtNum(ctx.settings.steps.goal)} pas`, value: sum_.stepsGoalDays, target: sum_.dates.length, ok: sum_.stepsGoalDays >= sum_.dates.length });
   g.push({ label: 'Jours avec calories renseignées', value: sum_.kcalDays, target: sum_.dates.length, ok: sum_.kcalDays >= sum_.dates.length });
   g.push({ label: 'Pesées dans la semaine', value: sum_.weighIns, target: Math.min(4, sum_.dates.length), ok: sum_.weighIns >= Math.min(4, sum_.dates.length) });
@@ -394,8 +432,8 @@ export function weeklyReview(n, ctx) {
   const msgs = [];
   const w = ctx.settings.profile.refWeight || ctx.settings.profile.startWeight;
   if (s.countedDays === 0) return { s, msgs: [{ tone: 'info', text: 'Pas encore de journée comptabilisée cette semaine.' }] };
-  if (s.liftsPlanned && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned) msgs.push({ tone: 'good', text: 'Toutes les séances prévues ont été réalisées. Excellent travail.' });
-  else if (s.finished) msgs.push({ tone: 'info', text: `Séances réalisées : ${s.liftsDone}/${s.liftsPlanned} musculation, ${s.runsDone}/${s.runsPlanned} course.` });
+  if (s.liftsPlanned + s.cardioPlanned > 0 && s.liftsDone === s.liftsPlanned && s.cardioDone === s.cardioPlanned) msgs.push({ tone: 'good', text: 'Toutes les séances prévues ont été réalisées. Excellent travail.' });
+  else if (s.finished) msgs.push({ tone: 'info', text: `Séances réalisées : ${[s.liftsPlanned ? `${s.liftsDone}/${s.liftsPlanned} musculation` : null, s.runsPlanned ? `${s.runsDone}/${s.runsPlanned} course` : null, s.bikesPlanned ? `${s.bikesDone}/${s.bikesPlanned} vélo` : null, s.swimsPlanned ? `${s.swimsDone}/${s.swimsPlanned} natation` : null].filter(Boolean).join(', ')}.` });
   if (s.regularity !== null && s.regularity < 60) msgs.push({ tone: 'warn', text: 'Régularité inférieure à 60 % : simplifie la semaine prochaine en priorisant les séances principales, les pas et les protéines.' });
   if (s.weightDelta !== null) {
     const pct = (-s.weightDelta / w) * 100;
@@ -427,11 +465,13 @@ export function badges(ctx, g = globalStats(ctx)) {
   let fullWeek = false;
   for (let n = 1; n <= WEEKS_COUNT; n++) {
     const s = weekSummary(n, ctx);
-    if (s.finished && s.liftsDone === s.liftsPlanned && s.runsDone === s.runsPlanned && s.liftsPlanned + s.runsPlanned > 0) { fullWeek = true; break; }
+    if (s.finished && s.liftsDone === s.liftsPlanned && s.cardioDone === s.cardioPlanned && s.liftsPlanned + s.cardioPlanned > 0) { fullWeek = true; break; }
   }
   add('week_full', 'Semaine parfaite', 'Réaliser toutes les séances prévues d’une semaine', fullWeek);
   for (const k of [7, 14, 30, 60]) add('streak' + k, `Série de ${k}`, `${k} journées réussies d’affilée`, g.bestStreak >= k, `Record : ${g.bestStreak}`);
-  for (const k of [50, 100, 200]) add('km' + k, `${k} km`, `Courir ${k} km au total`, g.km >= k, `${fmtNum(g.km, 1)} / ${k} km`);
+  if (!PROGRAM || PROGRAM.runs > 0 || g.km > 0) for (const k of [50, 100, 200]) add('km' + k, `${k} km`, `Courir ${k} km au total`, g.km >= k, `${fmtNum(g.km, 1)} / ${k} km`);
+  if (PROGRAM?.bikes > 0 || g.bikeKm > 0) for (const k of [200, 500, 1000]) add('bike' + k, `${k} km à vélo`, `Rouler ${k} km au total`, g.bikeKm >= k, `${fmtNum(g.bikeKm, 0)} / ${k} km`);
+  if (PROGRAM?.swims > 0 || g.swimKm > 0) for (const k of [10, 25, 50]) add('swim' + k, `${k} km nagés`, `Nager ${k} km au total`, g.swimKm >= k, `${fmtNum(g.swimKm, 1)} / ${k} km`);
   add('steps500k', '500 000 pas', 'Cumuler 500 000 pas', g.totalSteps >= 500000, `${fmtNum(g.totalSteps)} pas`);
   add('steps1m', 'Million de pas', 'Cumuler 1 000 000 de pas', g.totalSteps >= 1000000, `${fmtNum(g.totalSteps)} pas`);
   const liftsTotal = [...state.workouts.values()].filter((w) => w.status === 'done').length;
@@ -464,7 +504,7 @@ export function badges(ctx, g = globalStats(ctx)) {
     const reg = mean(weeks.flatMap((w) => w.statuses.filter((s) => s.counted).map((s) => s.rate)));
     add('bloc' + b, `Bloc ${info.name}`, `Terminer le bloc ${b} avec au moins 80 % de régularité`, done && reg >= 80, done ? `${Math.round(reg || 0)} %` : 'En cours ou à venir');
   }
-  const tests = [...state.runs.values()].filter((r) => r.type === 'test' && r.distanceKm > 0 && r.durationS > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const tests = [...state.runs.values()].filter((r) => activitySport(r) === 'run' && r.type === 'test' && r.distanceKm > 0 && r.durationS > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
   let faster = false;
   for (let i = 1; i < tests.length; i++) if (runPace(tests[i]) < runPace(tests[i - 1])) faster = true;
   add('faster', 'Plus rapide', 'Améliorer ton allure entre deux tests', faster, `${tests.length} test(s)`);
@@ -512,7 +552,8 @@ export function alerts(ctx) {
     if (rec && rec.level === 'low') out.push({ tone: 'warn', text: `Récupération basse (${rec.score}/100) : ${rec.advice}`, href: '#/jour/' + t });
     for (let i = 1; i <= 2; i++) {
       const p = dayPlan(addDays(t, i), ctx.settings);
-      if (p?.runSpec?.isTest) out.push({ tone: 'info', text: `${i === 1 ? 'Demain' : 'Après-demain'} : ${p.runSpec.title}. Dors bien et hydrate-toi.`, href: '#/jour/' + p.date });
+      const big = [p?.runSpec, p?.bikeSpec, p?.swimSpec].find((x) => x?.isTest);
+    if (big) out.push({ tone: 'info', text: `${i === 1 ? 'Demain' : 'Après-demain'} : ${big.title}. Dors bien et hydrate-toi.`, href: '#/jour/' + p.date });
     }
   }
   if (state.sync.status === 'offline') out.push({ tone: 'warn', text: state.mode === 'local' ? `Enregistrement impossible sur l’appareil : ${state.sync.pending} modification(s) en attente, nouvel essai automatique.` : `Serveur injoignable : ${state.sync.pending} modification(s) en attente, envoi automatique dès le retour de la connexion.` });

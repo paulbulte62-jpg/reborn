@@ -20,6 +20,8 @@ export function defaultSettings() {
     nutrition: { formula: 'katch', activity: 1.55, deficit: 450, proteinPerKg: 1.9, fatPerKg: 0.8, fiberPer1000: 14, waterMl: 3000, kcalTolerance: 10, tdeeOverride: null, override: {} },
     steps: { goal: 10000 },
     running: { refDist: null, refTime: null, refDate: null, hrMax: null, hrRest: null },
+    bike: { ftp: null },
+    swim: { css: null, t400: null, t200: null },
     status: { success: 80, partial: 50 },
     goals: { weeklyLossKg: null },
     overrides: {},
@@ -33,7 +35,7 @@ export function defaultSettings() {
 export function withDefaults(s) {
   const d = defaultSettings();
   const out = { ...d, ...(s || {}) };
-  for (const k of ['profile', 'nutrition', 'steps', 'running', 'status', 'goals']) out[k] = { ...d[k], ...((s || {})[k] || {}) };
+  for (const k of ['profile', 'nutrition', 'steps', 'running', 'bike', 'swim', 'status', 'goals']) out[k] = { ...d[k], ...((s || {})[k] || {}) };
   out.nutrition.override = { ...((s || {}).nutrition?.override || {}) };
   out.overrides = { ...((s || {}).overrides || {}) };
   out.subs = { ...((s || {}).subs || {}) };

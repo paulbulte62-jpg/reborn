@@ -1,6 +1,6 @@
 import { h, icon } from '../ui.js';
 import { buildCtx, dayStatus, weekSummary, STATUS_LABEL } from '../stats.js';
-import { START, END, TOTAL_DAYS, weekOf, WEEKS, BLOCS, monthsOfProgram, inProgram, RUN_KIND_LABEL } from '../program.js';
+import { START, END, TOTAL_DAYS, weekOf, WEEKS, BLOCS, monthsOfProgram, inProgram, RUN_KIND_LABEL, PROGRAM } from '../program.js';
 import { SESSIONS } from '../exercises.js';
 import { fmtDate, toISO, addDays, weekday, todayISO, fmtNum } from '../util.js';
 
@@ -50,7 +50,9 @@ export function render(root, params) {
   root.appendChild(h('section.card', head, grid,
     h('div.cal-legend',
       h('span', h('span.dot-cat', { style: { background: 'var(--lift)' } }), 'Musculation'),
-      h('span', h('span.dot-cat', { style: { background: 'var(--run)' } }), 'Course'),
+      PROGRAM?.runs || !PROGRAM ? h('span', h('span.dot-cat', { style: { background: 'var(--run)' } }), 'Course') : null,
+      PROGRAM?.bikes ? h('span', h('span.dot-cat', { style: { background: 'var(--bike)' } }), 'Vélo') : null,
+      PROGRAM?.swims ? h('span', h('span.dot-cat', { style: { background: 'var(--swim)' } }), 'Natation') : null,
       h('span', h('span.dot-cat', { style: { background: 'var(--recov)' } }), 'Récupération'),
       h('span', h('span.lg-bar', { style: { background: 'var(--good)' } }), 'Réussie'),
       h('span', h('span.lg-bar', { style: { background: 'var(--warning)' } }), 'Partielle'),
@@ -62,7 +64,12 @@ export function render(root, params) {
     const s = weekSummary(n, ctx);
     return h('a.week-row' + (s.dates.includes(t) ? '.current' : ''), { href: '#/entrainements/' + n },
       h('div', h('div.wk-n', 'S' + n), h('div.wk-d', `${fmtDate.short(s.dates[0])} → ${fmtDate.short(s.dates[s.dates.length - 1])}`)),
-      h('div', h('div', WEEKS[n].title), h('div.small.muted', `Muscu ${s.liftsDone}/${s.liftsPlanned} · Course ${s.runsDone}/${s.runsPlanned}${s.km ? ` · ${fmtNum(s.km, 1)} km` : ''}`)),
+      h('div', h('div', WEEKS[n].title), h('div.small.muted', [
+        s.liftsPlanned ? `Muscu ${s.liftsDone}/${s.liftsPlanned}` : null,
+        s.runsPlanned ? `Course ${s.runsDone}/${s.runsPlanned}${s.km ? ` (${fmtNum(s.km, 1)} km)` : ''}` : null,
+        s.bikesPlanned ? `Vélo ${s.bikesDone}/${s.bikesPlanned}${s.bikeKm ? ` (${fmtNum(s.bikeKm, 0)} km)` : ''}` : null,
+        s.swimsPlanned ? `Natation ${s.swimsDone}/${s.swimsPlanned}${s.swimM ? ` (${fmtNum(s.swimM)} m)` : ''}` : null,
+      ].filter(Boolean).join(' · ') || 'Récupération')),
       h('div', s.regularity !== null ? h('span.num', `${s.regularity} %`) : h('span.small.muted', s.started ? '' : 'À venir')));
   });
   if (rows.length) root.appendChild(h('div.section-title', h('h2', 'Semaines du mois')));
@@ -77,7 +84,9 @@ function dayCell(d, month, ctx) {
   const items = [];
   if (p.isStart) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--accent)' } }), h('span.lbl', 'Bilan départ')));
   if (p.lift) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--lift)' } }), h('span.lbl', SESSIONS[p.lift.key].short)));
-  if (p.run) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--run)' } }), h('span.lbl', p.runSpec?.isRace ? 'Course !' : p.runSpec?.isTest ? 'Test 5 km' : RUN_KIND_LABEL[p.run.kind])));
+  if (p.run) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--run)' } }), h('span.lbl', p.runSpec?.isRace ? 'Jour J !' : p.runSpec?.isTest ? 'Test 5 km' : RUN_KIND_LABEL[p.run.kind])));
+  if (p.bike) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--bike)' } }), h('span.lbl', p.bikeSpec?.isRace ? 'Jour J !' : RUN_KIND_LABEL[p.bike.kind])));
+  if (p.swim) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--swim)' } }), h('span.lbl', p.swimSpec?.isRace ? 'Jour J !' : RUN_KIND_LABEL[p.swim.kind])));
   if (p.rest) items.push(h('div.cal-item', h('span.dot-cat', { style: { background: 'var(--recov)' } }), h('span.lbl', 'Repos')));
   const cls = ['cal-day'];
   if (d === ctx.today) cls.push('today');

@@ -212,7 +212,7 @@ export function createLocalBackend() {
       try { persisted = await navigator.storage?.persisted?.(); } catch { /* */ }
       const d = await open();
       const snaps = await req(d.transaction('snapshots').objectStore('snapshots').getAllKeys());
-      return { mode: 'local', version: '1.3.0', usage: estimate?.usage ?? null, quota: estimate?.quota ?? null, persisted, snapshots: snaps.length, standalone: window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true };
+      return { mode: 'local', version: '1.4.0', usage: estimate?.usage ?? null, quota: estimate?.quota ?? null, persisted, snapshots: snaps.length, standalone: window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true };
     },
     async importAll(data) {
       if (!data?.collections) throw new Error('Fichier non reconnu');
