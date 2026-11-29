@@ -44,7 +44,7 @@ function build(onDone) {
     h('div.guide-steps',
       h('div.guide-step', h('b', icon('check', 16), '2 minutes'), 'Quelques questions simples, une par écran.'),
       h('div.guide-step', h('b', icon('calendar', 16), 'Un plan clair'), 'Chaque jour, tu sais exactement quoi faire.'),
-      h('div.guide-step', h('b', icon('edit', 16), 'Tout se modifie'), 'Tu peux changer chaque réponse plus tard dans Paramètres.')),
+      h('div.guide-step', h('b', icon('edit', 16), 'Tout se modifie'), 'Tu peux changer chaque réponse plus tard dans Réglages.')),
     field('Comment t’appelles-tu ?', nameInp),
     h('p.small.muted', 'Tes données restent sur ton appareil. Rien n’est envoyé sur internet.'),
     h('button.btn.sm.ghost', { type: 'button', onclick: () => fileInp.click() }, icon('upload', 16), 'J’ai déjà une sauvegarde à restaurer'), fileInp);

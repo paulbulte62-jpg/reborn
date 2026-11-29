@@ -1,6 +1,6 @@
 // Suivi à la carte et habitudes personnelles : ce que la personne veut voir
 // dans sa checklist quotidienne. Utilisé par le questionnaire de départ et par
-// Paramètres. L'éditeur modifie directement les objets passés (track, habits,
+// Réglages. L'éditeur modifie directement les objets passés (track, habits,
 // steps) puis appelle onChange().
 import { h, icon, segmented, toast } from '../ui.js';
 import { fmtNum, uid, addDays } from '../util.js';

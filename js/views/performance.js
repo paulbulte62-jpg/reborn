@@ -197,7 +197,7 @@ function renderBike(root, ctx) {
     kpi('Distance totale', fmtNum(km, 0), 'km', `${acts.length} sortie(s)`),
     kpi('Temps en selle', sec ? fmtDuration(sec) : '–', '', dplus ? `${fmtNum(dplus)} m D+ au total` : 'Dénivelé non renseigné'),
     kpi('Plus longue sortie', longest ? fmtNum(longest.distanceKm, 0) : '–', 'km', longest ? `${fmtDuration(longest.durationS)} · ${fmtDate.short(longest.date)}` : 'Aucune sortie'),
-    kpi('FTP', ftp ? fmtNum(ftp) : '–', ftp ? 'W' : '', ftp ? 'Renseignée dans Paramètres' : 'À saisir si tu as un capteur de puissance')));
+    kpi('FTP', ftp ? fmtNum(ftp) : '–', ftp ? 'W' : '', ftp ? 'Renseignée dans Réglages' : 'À saisir si tu as un capteur de puissance')));
   const weeks = startedWeeks(ctx);
   const kmChart = h('div'), spChart = h('div');
   root.appendChild(h('div.grid.cols-2.mt-16',
@@ -235,7 +235,7 @@ function renderSwim(root, ctx) {
     kpi('Distance totale', fmtNum(m / 1000, 1), 'km', `${acts.length} séance(s) · ${sec ? fmtDuration(sec) : '0:00'}`),
     kpi('Allure récente', recentPace ? fmtPace100(recentPace).replace(' /100 m', '') : '–', '/100 m', recent.length ? `moyenne des ${recent.length} dernières séances` : 'Aucune séance'),
     kpi('Plus longue séance', longest ? fmtNum(longest.distanceKm * 1000) : '–', 'm', fastest ? `Meilleure allure (≥ 400 m) : ${fmtPace100(p100(fastest))}` : ''),
-    kpi('CSS', css ? fmtPace100(css).replace(' /100 m', '') : '–', css ? '/100 m' : '', css ? 'Vitesse critique (Paramètres)' : 'Fais le test 400 m + 200 m')));
+    kpi('CSS', css ? fmtPace100(css).replace(' /100 m', '') : '–', css ? '/100 m' : '', css ? 'Vitesse critique (Réglages)' : 'Fais le test 400 m + 200 m')));
   const weeks = startedWeeks(ctx);
   const mChart = h('div'), pChart = h('div');
   root.appendChild(h('div.grid.cols-2.mt-16',

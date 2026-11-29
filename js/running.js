@@ -52,7 +52,7 @@ export const ZONES = {
 export function runningReference(settings, runs) {
   const cands = [];
   const r = settings?.running || {};
-  if (r.refDist > 0 && r.refTime > 0) cands.push({ dist: r.refDist, time: r.refTime, date: r.refDate || '0000-00-00', source: 'Paramètres' });
+  if (r.refDist > 0 && r.refTime > 0) cands.push({ dist: r.refDist, time: r.refTime, date: r.refDate || '0000-00-00', source: 'Réglages' });
   for (const run of runs || []) {
     if ((!run.sport || run.sport === 'run') && (run.type === 'test' || run.type === 'course') && run.distanceKm >= 1.5 && run.durationS > 0) {
       cands.push({ dist: run.distanceKm, time: run.durationS, date: run.date, source: 'Test du ' + run.date.split('-').reverse().join('/') });

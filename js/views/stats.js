@@ -20,7 +20,7 @@ export function render(root) {
       PROGRAM?.bikes || g.bikesPlanned ? `Vélo ${g.bikesDone}/${g.bikesPlanned}` : null,
       PROGRAM?.swims || g.swimsPlanned ? `Natation ${g.swimsDone}/${g.swimsPlanned}` : null,
     ].filter(Boolean).join(' · '))));
-  root.appendChild(h('p.small.muted.mt-8', `Règles : une journée est réussie à partir de ${ctx.settings.status.success} % des tâches cochées, partielle à partir de ${ctx.settings.status.partial} %. Les journées passées comptent même sans validation ; aujourd’hui compte une fois validée. Seuils modifiables dans Paramètres.`));
+  root.appendChild(h('p.small.muted.mt-8', `Règles : une journée est réussie à partir de ${ctx.settings.status.success} % des tâches cochées, partielle à partir de ${ctx.settings.status.partial} %. Les journées passées comptent même sans validation ; aujourd’hui compte une fois validée. Seuils modifiables dans Réglages.`));
 
   // régularité hebdo
   const weeks = [];

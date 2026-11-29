@@ -127,11 +127,11 @@ export function specCard(spec, ctx, sport = 'run') {
   const chip = [tot.meters ? `${fmtNum(tot.meters)} m` : null, tot.sec ? `≈ ${fmtMin(Math.round(tot.sec / 60))}` : null, sport === 'run' && tot.km ? `≈ ${fmtNum(tot.km, 1)} km` : null].filter(Boolean).join(' · ');
   let refNote = null;
   if (sport === 'run' && !tri) {
-    refNote = !vd ? h('p.small.muted.mt-12', 'Les allures en min/km apparaîtront dès que tu auras saisi un chrono de référence (Paramètres) ou réalisé ton test 5 km. En attendant, fie-toi au ressenti (RPE) et à la respiration.') : h('p.small.muted.mt-12', `Allures calculées à partir de : ${ctx.runRef.source} (${fmtNum(ctx.runRef.dist, 1)} km en ${fmtDuration(ctx.runRef.time)}, VDOT ${fmtNum(ctx.runRef.vdot, 1)}).`);
+    refNote = !vd ? h('p.small.muted.mt-12', 'Les allures en min/km apparaîtront dès que tu auras saisi un chrono de référence (Réglages) ou réalisé ton test 5 km. En attendant, fie-toi au ressenti (RPE) et à la respiration.') : h('p.small.muted.mt-12', `Allures calculées à partir de : ${ctx.runRef.source} (${fmtNum(ctx.runRef.dist, 1)} km en ${fmtDuration(ctx.runRef.time)}, VDOT ${fmtNum(ctx.runRef.vdot, 1)}).`);
   } else if (sport === 'bike') {
-    refNote = h('p.small.muted.mt-12', ctx.settings.bike?.ftp > 50 ? `Puissances calculées à partir de ta FTP : ${fmtNum(ctx.settings.bike.ftp)} W.` : 'Sans FTP renseignée, les zones sont exprimées en % de FTP, en FC (si ta FC max est connue) et au ressenti. Tu peux saisir ta FTP dans Paramètres si tu as un capteur de puissance ou un home-trainer connecté.');
+    refNote = h('p.small.muted.mt-12', ctx.settings.bike?.ftp > 50 ? `Puissances calculées à partir de ta FTP : ${fmtNum(ctx.settings.bike.ftp)} W.` : 'Sans FTP renseignée, les zones sont exprimées en % de FTP, en FC (si ta FC max est connue) et au ressenti. Tu peux saisir ta FTP dans Réglages si tu as un capteur de puissance ou un home-trainer connecté.');
   } else if (sport === 'swim') {
-    refNote = h('p.small.muted.mt-12', ctx.settings.swim?.css > 40 ? `Allures calculées à partir de ta CSS : ${fmtPace100(ctx.settings.swim.css)}.` : 'Sans CSS renseignée, nage au ressenti (RPE). Pour obtenir tes allures, fais le test CSS (400 m puis 200 m à fond) et saisis tes temps dans Paramètres.');
+    refNote = h('p.small.muted.mt-12', ctx.settings.swim?.css > 40 ? `Allures calculées à partir de ta CSS : ${fmtPace100(ctx.settings.swim.css)}.` : 'Sans CSS renseignée, nage au ressenti (RPE). Pour obtenir tes allures, fais le test CSS (400 m puis 200 m à fond) et saisis tes temps dans Réglages.');
   }
   return h('section.card.session-card.' + sport,
     h('div.card-head', h('h3', icon(tri ? 'trophy' : SPORT_UI[sport].icon, 18), 'Séance prévue'), h('span.chip', chip || 'Durée selon ton rythme')),
@@ -177,7 +177,7 @@ export function zonesCard(ctx, sport = 'run') {
     h('div.table-scroll', h('table.table.compact.zone-tbl',
       h('thead', h('tr', h('th', 'Zone'), h('th', 'Allure'), h('th', 'FC'), h('th', 'Ressenti'))),
       h('tbody', Object.entries(ZONES).map(([k, z]) => h('tr', h('td', z.name), h('td', zonePaceText(vd, k) || '–'), h('td', zoneHrText(ctx.settings, k) || (z.hrmax ? `${Math.round(z.hrmax[0] * 100)}–${Math.round(z.hrmax[1] * 100)} % FCmax` : '–')), h('td', `RPE ${z.rpe}`)))))),
-    !ctx.settings.running.hrMax ? h('p.small.muted.mt-8', 'Renseigne ta FC max (et ta FC de repos) dans Paramètres pour afficher les zones en battements par minute.') : null,
+    !ctx.settings.running.hrMax ? h('p.small.muted.mt-8', 'Renseigne ta FC max (et ta FC de repos) dans Réglages pour afficher les zones en battements par minute.') : null,
   );
 }
 

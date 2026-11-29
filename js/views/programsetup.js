@@ -1,6 +1,6 @@
 // Configuration guidée du programme : objectif physique, objectif sportif,
 // séances du ou des sports associés, musculation (complète ou renforcement).
-// Utilisé au premier lancement et dans Paramètres → Mon programme.
+// Utilisé au premier lancement et dans Réglages → Mon programme.
 import { h, icon, field, segmented } from '../ui.js';
 import {
   GOALS, LEVELS, LIFT_LEVEL_HELP, RUN_LEVEL_HELP, BIKE_LEVEL_HELP, SWIM_LEVEL_HELP, TRI_FORMATS, BODY_GOALS,
@@ -315,7 +315,7 @@ export function programForm(settings, { fresh = false } = {}) {
     s.nutrition.override = {};
     const t = computeTargets(s);
     const ecart = nf.deficit > 0 ? `déficit de ${fmtNum(t.deficitEff)} kcal${t.floored ? ' (limité pour ne pas descendre sous ton métabolisme de base)' : ''}, soit environ −${fmtNum(t.weeklyLoss, 2)} kg par semaine` : nf.deficit < 0 ? `surplus de ${fmtNum(-nf.deficit)} kcal, soit environ +${fmtNum(-t.weeklyLoss, 2)} kg par semaine` : 'calories à l’équilibre';
-    return [h('b', `≈ ${fmtNum(t.kcal)} kcal par jour`), ` (dépense estimée ${fmtNum(t.tdee)} kcal, ${ecart}) · protéines ${t.protein} g. Tout reste modifiable dans Paramètres.`];
+    return [h('b', `≈ ${fmtNum(t.kcal)} kcal par jour`), ` (dépense estimée ${fmtNum(t.tdee)} kcal, ${ecart}) · protéines ${t.protein} g. Tout reste modifiable dans Réglages.`];
   }
 
   const sec = (n, title, sub, ...content) => h('section.stack', { style: { gap: '10px' } },

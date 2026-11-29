@@ -14,34 +14,46 @@ import * as Training from './views/training.js';
 import * as Workout from './views/workout.js';
 import * as RunView from './views/run.js';
 import * as Nutrition from './views/nutrition.js';
+import * as Meal from './views/meal.js';
 import * as Body from './views/body.js';
 import * as Perf from './views/performance.js';
 import * as Stats from './views/stats.js';
 import * as Settings from './views/settings.js';
 
+// Cinq rubriques : ce qu'on fait aujourd'hui, le programme, l'alimentation,
+// les progrès, les réglages. Les pages secondaires sont des onglets.
 const NAV = [
-  { href: '#/', key: 'dashboard', label: 'Dashboard', icon: 'home' },
-  { href: '#/calendrier', key: 'calendrier', label: 'Calendrier', icon: 'calendar' },
-  { href: '#/entrainements', key: 'entrainements', label: 'Entraînements', icon: 'dumbbell' },
+  { href: '#/', key: 'today', label: 'Aujourd’hui', icon: 'home' },
+  { href: '#/calendrier', key: 'programme', label: 'Programme', icon: 'calendar' },
   { href: '#/nutrition', key: 'nutrition', label: 'Nutrition', icon: 'apple' },
-  { href: '#/evolution', key: 'evolution', label: 'Évolution physique', icon: 'body' },
-  { href: '#/performances', key: 'performances', label: 'Performances', icon: 'trophy' },
-  { href: '#/stats', key: 'stats', label: 'Statistiques', icon: 'chart' },
-  { href: '#/parametres', key: 'parametres', label: 'Paramètres', icon: 'settings' },
+  { href: '#/evolution', key: 'progres', label: 'Progrès', icon: 'chart' },
+  { href: '#/parametres', key: 'reglages', label: 'Réglages', icon: 'settings' },
 ];
+const SUBNAV = {
+  programme: [
+    { href: '#/calendrier', key: 'calendrier', label: 'Calendrier', icon: 'calendar' },
+    { href: '#/entrainements', key: 'entrainements', label: 'Semaines et séances', icon: 'dumbbell' },
+  ],
+  progres: [
+    { href: '#/evolution', key: 'evolution', label: 'Corps', icon: 'body' },
+    { href: '#/performances', key: 'performances', label: 'Performances', icon: 'trophy' },
+    { href: '#/stats', key: 'stats', label: 'Statistiques', icon: 'chart' },
+  ],
+};
 
 const ROUTES = [
-  { re: /^\/?$/, nav: 'dashboard', view: Dashboard, title: 'Dashboard' },
-  { re: /^\/calendrier(?:\/(\d{4}-\d{2}))?$/, nav: 'calendrier', view: Calendar, title: 'Calendrier', params: ['month'] },
-  { re: /^\/jour\/(\d{4}-\d{2}-\d{2})$/, nav: 'calendrier', view: Day, title: 'Journée', params: ['date'] },
-  { re: /^\/entrainements(?:\/(\d+))?$/, nav: 'entrainements', view: Training, title: 'Entraînements', params: ['week'] },
-  { re: /^\/seance\/(\d{4}-\d{2}-\d{2})\/([A-Z]{2})$/, nav: 'entrainements', view: Workout, title: 'Séance', params: ['date', 'key'] },
-  { re: /^\/course\/(\d{4}-\d{2}-\d{2})(?:\/([\w-]+))?$/, nav: 'performances', view: RunView, title: 'Activité', params: ['date', 'id'] },
+  { re: /^\/?$/, nav: 'today', view: Dashboard, title: 'Aujourd’hui' },
+  { re: /^\/calendrier(?:\/(\d{4}-\d{2}))?$/, nav: 'programme', sub: 'calendrier', view: Calendar, title: 'Programme', params: ['month'] },
+  { re: /^\/jour\/(\d{4}-\d{2}-\d{2})$/, nav: 'programme', view: Day, title: 'Journée', params: ['date'] },
+  { re: /^\/entrainements(?:\/(\d+))?$/, nav: 'programme', sub: 'entrainements', view: Training, title: 'Programme', params: ['week'] },
+  { re: /^\/seance\/(\d{4}-\d{2}-\d{2})\/([A-Z]{2})$/, nav: 'programme', view: Workout, title: 'Séance', params: ['date', 'key'] },
+  { re: /^\/course\/(\d{4}-\d{2}-\d{2})(?:\/([\w-]+))?$/, nav: 'programme', view: RunView, title: 'Activité', params: ['date', 'id'] },
   { re: /^\/nutrition(?:\/(\d{4}-\d{2}-\d{2}))?$/, nav: 'nutrition', view: Nutrition, title: 'Nutrition', params: ['date'] },
-  { re: /^\/evolution$/, nav: 'evolution', view: Body, title: 'Évolution physique' },
-  { re: /^\/performances(?:\/(muscu|course|velo|natation))?(?:\/([\w]+))?$/, nav: 'performances', view: Perf, title: 'Performances', params: ['tab', 'ex'] },
-  { re: /^\/stats$/, nav: 'stats', view: Stats, title: 'Statistiques' },
-  { re: /^\/parametres$/, nav: 'parametres', view: Settings, title: 'Paramètres' },
+  { re: /^\/repas\/(\d{4}-\d{2}-\d{2})(?:\/([a-z-]+))?$/, nav: 'nutrition', view: Meal, title: 'Repas', params: ['date', 'meal'] },
+  { re: /^\/evolution$/, nav: 'progres', sub: 'evolution', view: Body, title: 'Progrès' },
+  { re: /^\/performances(?:\/(muscu|course|velo|natation))?(?:\/([\w]+))?$/, nav: 'progres', sub: 'performances', view: Perf, title: 'Progrès', params: ['tab', 'ex'] },
+  { re: /^\/stats$/, nav: 'progres', sub: 'stats', view: Stats, title: 'Progrès' },
+  { re: /^\/parametres$/, nav: 'reglages', view: Settings, title: 'Réglages' },
 ];
 
 const main = document.getElementById('main');
@@ -70,7 +82,6 @@ export function render({ keepScroll = false } = {}) {
   if (needsOnboarding()) {
     // premier lancement : questionnaire pas à pas (rien n'est enregistré avant la fin)
     ['sidebar', 'tabbar', 'topbar'].forEach((id) => clear(document.getElementById(id)));
-    document.querySelector('.fab')?.remove();
     document.body.classList.add('onboarding');
     mountOnboarding(main, () => render());
     return;
@@ -82,11 +93,14 @@ export function render({ keepScroll = false } = {}) {
   const same = current && current.re === route.re && JSON.stringify(current.params) === JSON.stringify(route.params);
   current = route;
   renderNav(route.nav);
-  document.body.classList.toggle('no-fab', route.view === Workout);
   document.querySelector('.topbar-title') && (document.querySelector('.topbar-title').textContent = route.title);
   clear(main);
   const view = h('div.view');
   main.appendChild(view);
+  // onglets de la rubrique (Programme, Progrès)
+  if (route.sub && SUBNAV[route.nav]) {
+    view.appendChild(h('nav.subnav', { 'aria-label': 'Sections' }, SUBNAV[route.nav].map((x) => h('a' + (x.key === route.sub ? '.on' : ''), { href: x.href, 'aria-current': x.key === route.sub ? 'page' : null }, icon(x.icon, 16), x.label))));
+  }
   try {
     route.view.render(view, route.params, { rerender: () => render({ keepScroll: true }) });
   } catch (e) {
@@ -109,20 +123,20 @@ function renderNav(active) {
       h('button.btn.primary.quick-btn', { type: 'button', onclick: openQuickAdd, title: 'Saisie rapide' }, icon('plus', 18), h('span', 'Saisie rapide')),
       syncIndicator()),
   );
+  // barre du bas (téléphone) : 4 rubriques et, au centre, la saisie rapide
   const tb = document.getElementById('tabbar');
   clear(tb);
-  const tabs = [NAV[0], NAV[1], NAV[2], NAV[3]];
-  for (const n of tabs) tb.appendChild(h('a' + (n.key === active ? '.active' : ''), { href: n.href }, icon(n.icon, 22), n.key === 'entrainements' ? 'Séances' : n.label));
-  const moreActive = ['evolution', 'performances', 'stats', 'parametres'].includes(active);
-  tb.appendChild(h('button' + (moreActive ? '.active' : ''), { type: 'button', onclick: openMore }, icon('more', 22), 'Plus'));
+  const tab = (n) => h('a' + (n.key === active ? '.active' : ''), { href: n.href, 'aria-current': n.key === active ? 'page' : null }, icon(n.icon, 22), h('span', n.label));
+  tb.append(tab(NAV[0]), tab(NAV[1]),
+    h('button.tab-add', { type: 'button', 'aria-label': 'Saisie rapide', onclick: openQuickAdd }, h('span.tab-add-btn', icon('plus', 24))),
+    tab(NAV[2]), tab(NAV[3]));
   const top = document.getElementById('topbar');
   clear(top);
-  top.append(h('a.brand', { href: '#/' }, h('div.brand-mark', 'R')), h('div.topbar-title', ''), syncIndicator(true));
-  let fab = document.querySelector('.fab');
-  if (!fab) {
-    fab = h('button.fab', { type: 'button', 'aria-label': 'Saisie rapide', onclick: openQuickAdd }, icon('plus', 26));
-    document.body.appendChild(fab);
-  }
+  top.append(
+    h('a.brand', { href: '#/', 'aria-label': 'Aujourd’hui' }, h('div.brand-mark', 'R')),
+    h('div.topbar-title', ''),
+    h('div.row', { style: { gap: '4px' } }, syncIndicator(true), h('a.icon-btn' + (active === 'reglages' ? '.on' : ''), { href: '#/parametres', 'aria-label': 'Réglages' }, icon('settings', 20))));
+  document.querySelector('.fab')?.remove();
 }
 
 function syncIndicator(compact = false) {
@@ -137,14 +151,6 @@ function refreshSync() {
   document.querySelectorAll('.sync').forEach((n) => {
     const compact = !n.querySelector('.sync-label');
     n.replaceWith(syncIndicator(compact));
-  });
-}
-
-function openMore() {
-  const items = NAV.slice(4);
-  const m = modal({
-    title: 'Plus',
-    body: h('div.stack', items.map((n) => h('a.btn.block', { href: n.href, style: { justifyContent: 'flex-start' }, onclick: () => m.close() }, icon(n.icon, 20), n.label))),
   });
 }
 
@@ -174,8 +180,12 @@ export function openQuickAdd() {
     } }, h('span.check-box', icon('check', 16)), h('span.check-label', hb.label));
     return btn;
   };
+  let dialog = null;
+  const meal = Meal.guessMeal();
+  const mealName = { 'petit-dejeuner': 'petit-déjeuner', dejeuner: 'déjeuner', collation: 'collation', diner: 'dîner' }[meal];
   const content = h('div.stack',
     h('p.muted.small', `${fmtDate.long(date)}${inProgram(date) ? '' : ' (hors programme)'} · chaque champ est enregistré dès que tu le quittes.`),
+    tr('nutrition') ? h('a.btn.block.quick-meal', { href: `#/repas/${date}/${meal}`, onclick: () => dialog?.close() }, icon('apple', 18), h('span', `Ajouter un aliment à mon ${mealName}`), icon('chevronR', 16)) : null,
     habits.length && inProgram(date) ? h('div.checklist', habits.map(habitRow)) : null,
     h('div.fields',
       tr('steps') ? field('Pas', numberInput({ value: day.steps, inputmode: 'numeric', placeholder: String(state.settings.steps.goal), onChange: (v) => save({ steps: v === null ? undefined : Math.round(v) }) })) : null,
@@ -191,7 +201,7 @@ export function openQuickAdd() {
     ),
     h('div.field', h('span.field-label', 'Fatigue (1 = en forme, 5 = épuisé)'), scale({ value: day.fatigue, onChange: (v) => save({ fatigue: v ?? undefined }), ariaLabel: 'Fatigue' })),
   );
-  modal({
+  dialog = modal({
     title: 'Saisie rapide',
     body: content,
     onClose: () => render({ keepScroll: true }),

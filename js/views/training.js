@@ -27,7 +27,7 @@ export function render(root, params) {
   ].filter(Boolean).join(' + ') || 'aucune séance';
 
   root.appendChild(h('div.page-head',
-    h('div', h('h1', 'Entraînements'), h('div.sub', `${WEEKS_COUNT} semaines · par semaine : ${perWeek}${goalTxt}`)),
+    h('div', h('h1', 'Semaines et séances'), h('div.sub', `${WEEKS_COUNT} semaines · par semaine : ${perWeek}${goalTxt}`)),
     curWeek > 0 ? h('div.page-actions', h('a.btn', { href: '#/entrainements/' + curWeek }, 'Semaine en cours')) : null));
 
   // timeline des blocs

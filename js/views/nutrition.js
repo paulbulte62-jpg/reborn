@@ -7,7 +7,8 @@ import { inProgram, START, END } from '../program.js';
 import { fmtDate, fmtNum, addDays, uid, round } from '../util.js';
 import { macroRows, waterCard } from './components.js';
 import { requestRender } from '../bus.js';
-import { openAddFood } from './addfood.js';
+import { loggedRow, guessMeal } from './meal.js';
+import { lastMeal, cloneItem, sumItems } from '../mealtools.js';
 
 let chartRange = 14;
 
@@ -31,38 +32,33 @@ export function render(root, params) {
   const diff = nut.kcal > 0 ? nut.kcal - t.kcal : null;
   const sport = [...(ctx.runs.get(date) || []), ...(ctx.workouts.get(date) || [])].reduce((a, x) => a + (x.kcal || 0), 0);
   const watch = day.kcalWatchTotal || null;
-  root.appendChild(h('div.grid.cols-3',
-    h('section.card.span-2',
-      h('div.card-head', h('h3', icon('flame', 18), 'Calories'), h('span.chip', nut.mode === 'detail' ? `${nut.items} aliment(s) détaillé(s)` : 'Saisie des totaux')),
-      h('div.row.wrap', { style: { gap: '22px' } },
-        h('div.ring-box', ring((kcal / t.kcal) * 100, { size: 128, stroke: 10, color: kcal > t.kcal * 1.05 ? 'var(--serious)' : 'var(--nutri)' }),
-          h('div.ring-text', h('div', h('span', { style: { fontSize: '22px' } }, fmtNum(kcal)), h('small', `sur ${fmtNum(t.kcal)} kcal`)))),
-        h('div.grow', { style: { minWidth: '240px' } },
-          h('div.metric-line', h('span.k', 'Consommées'), h('span.v', nut.kcal > 0 ? `${fmtNum(nut.kcal)} kcal` : 'non renseigné')),
-          h('div.metric-line', h('span.k', 'Objectif quotidien'), h('span.v', `${fmtNum(t.kcal)} kcal`)),
-          h('div.metric-line', h('span.k', 'Écart à l’objectif'), h('span.v' + (diff === null ? '' : Math.abs(diff) <= t.kcal * (ctx.settings.nutrition.kcalTolerance / 100) ? '.delta-good' : '.delta-bad'), diff === null ? '–' : `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmtNum(Math.abs(diff))} kcal`)),
-          h('div.metric-line', h('span.k', 'Dépense totale (montre)'), h('span.v', watch ? `${fmtNum(watch)} kcal` : h('span.muted', 'non renseignée'))),
-          watch && nut.kcal > 0 ? h('div.metric-line', h('span.k', 'Bilan selon la montre'), h('span.v', `${nut.kcal - watch > 0 ? '+' : '−'}${fmtNum(Math.abs(nut.kcal - watch))} kcal`)) : null,
-          h('div.metric-line', h('span.k', 'Dont séances (info)'), h('span.v', sport ? `${fmtNum(sport)} kcal` : '–')),
-        )),
-      h('details.mt-12', h('summary.small.muted', 'Pourquoi ces chiffres ne s’additionnent pas'),
-        h('div.explain.mt-8',
-          h('p', h('b', 'Calories consommées : '), 'ce que tu manges et bois.'),
-          h('p', h('b', 'Dépense totale de la montre : '), 'métabolisme de repos + activité de toute la journée, séances comprises. Elle sert à comparer, jamais à ajouter.'),
-          h('p', h('b', 'Calories des séances : '), 'déjà incluses dans la dépense totale. On ne les additionne pas et on ne les « remange » pas : ton objectif est calculé avec un niveau d’activité qui intègre déjà tes 8 séances.'),
-          h('p', { style: { margin: 0 } }, 'Les montres surestiment souvent la dépense de 10 à 30 % : la référence la plus fiable est l’évolution de ton poids, d’où l’estimation adaptative dans Paramètres.')))),
-    h('section.card',
-      h('div.card-head', h('h3', 'Macronutriments')),
+  const left = t.kcal - kcal;
+  const tol = t.kcal * (ctx.settings.nutrition.kcalTolerance / 100);
+  root.appendChild(h('section.card.nutri-summary',
+    h('div.nutri-ring',
+      h('div.ring-box', ring((kcal / t.kcal) * 100, { size: 132, stroke: 11, color: kcal > t.kcal + tol ? 'var(--serious)' : 'var(--nutri)' }),
+        h('div.ring-text', h('div', h('span', { style: { fontSize: '24px' } }, fmtNum(kcal)), h('small', `sur ${fmtNum(t.kcal)} kcal`)))),
+      h('div',
+        h('div.stat-label', nut.mode === 'detail' ? `${nut.items} aliment(s) saisi(s)` : nut.kcal > 0 ? 'Totaux saisis' : 'Rien de saisi'),
+        h('div.stat-value', nut.kcal > 0 ? fmtNum(Math.abs(left)) : fmtNum(t.kcal), h('span.u', 'kcal')),
+        h('div.stat-delta' + (nut.kcal > 0 && Math.abs(left) > tol ? (left < 0 ? '.delta-bad' : '') : nut.kcal > 0 ? '.delta-good' : ''), nut.kcal > 0 ? (left >= 0 ? 'restantes pour aujourd’hui' : 'au-dessus de l’objectif') : 'objectif du jour'))),
+    h('div.nutri-macros',
       macroRows(nut, t),
-      h('div.divider'),
-      h('div.small.text2', nut.kcal > 0 ? `Répartition : ${pct(nut.protein * 4, nut.kcal)} % protéines · ${pct(nut.carbs * 4, nut.kcal)} % glucides · ${pct(nut.fat * 9, nut.kcal)} % lipides` : 'Aucune saisie pour cette journée.'),
-      h('a.small.muted.mt-8', { href: '#/parametres', style: { display: 'inline-block' } }, 'Modifier les objectifs →')),
-  ));
+      h('div.small.muted.mt-12', nut.kcal > 0 ? `Répartition : ${pct(nut.protein * 4, nut.kcal)} % protéines · ${pct(nut.carbs * 4, nut.kcal)} % glucides · ${pct(nut.fat * 9, nut.kcal)} % lipides` : h('a', { href: '#/parametres' }, 'Modifier mes objectifs →'))),
+    h('details.nutri-more', h('summary.small.muted', 'Dépense de la montre et calories des séances'),
+      h('div.mt-8',
+        h('div.metric-line', h('span.k', 'Dépense totale (montre)'), h('span.v', watch ? `${fmtNum(watch)} kcal` : h('span.muted', 'non renseignée'))),
+        watch && nut.kcal > 0 ? h('div.metric-line', h('span.k', 'Bilan selon la montre'), h('span.v', `${nut.kcal - watch > 0 ? '+' : '−'}${fmtNum(Math.abs(nut.kcal - watch))} kcal`)) : null,
+        h('div.metric-line', h('span.k', 'Dont séances (info)'), h('span.v', sport ? `${fmtNum(sport)} kcal` : '–'))),
+      h('div.explain.mt-8',
+        h('p', h('b', 'Dépense totale de la montre : '), 'métabolisme de repos + activité de toute la journée, séances comprises. Elle sert à comparer, jamais à ajouter.'),
+        h('p', h('b', 'Calories des séances : '), 'déjà incluses dans la dépense totale. On ne les additionne pas et on ne les « remange » pas : ton objectif tient déjà compte de ton entraînement.'),
+        h('p', { style: { margin: 0 } }, 'Les montres surestiment souvent la dépense de 10 à 30 % : la référence la plus fiable est l’évolution de ton poids, d’où l’estimation adaptative dans Réglages.')))));
 
   // ---- saisie
-  root.appendChild(h('div.grid.cols-2.mt-16',
-    foodLogCard(date, items, ctx),
-    h('div.stack', totalsCard(date, day, nut), qualityCard(date, day), waterCard(date, ctx)),
+  root.appendChild(h('div.grid.cols-3.mt-16',
+    h('div.span-2', foodLogCard(date, items, ctx)),
+    h('div.stack', nut.mode === 'detail' ? null : totalsCard(date, day, nut), waterCard(date, ctx), qualityCard(date, day)),
   ));
 
   // ---- graphiques
@@ -91,9 +87,11 @@ export function render(root, params) {
     empty: 'Aucune protéine saisie sur la période.',
   });
 
-  // ---- bibliothèque
-  root.appendChild(h('div.section-title', h('h2', 'Ma bibliothèque d’aliments'), h('button.btn.sm', { type: 'button', onclick: () => editFood(null) }, icon('plus', 16), 'Nouvel aliment')));
-  root.appendChild(libraryCard());
+  // ---- bibliothèque (repliée : on y vient rarement)
+  root.appendChild(h('details.card.mt-16',
+    h('summary', h('div.row.between', h('h3.row', icon('note', 18), `Ma bibliothèque d’aliments (${state.foods.size})`), h('span.small.muted', 'Créer ou corriger un aliment'))),
+    h('div.mt-12', h('button.btn.sm', { type: 'button', onclick: () => editFood(null) }, icon('plus', 16), 'Nouvel aliment')),
+    h('div.mt-12', libraryCard())));
 }
 
 function pct(part, total) {
@@ -104,37 +102,31 @@ function pct(part, total) {
 function foodLogCard(date, items, ctx) {
   const byMeal = new Map(MEALS.map((m) => [m.key, []]));
   for (const it of items) (byMeal.get(it.meal) || byMeal.get('collation')).push(it);
+  const log = [...state.foodlog.values()];
+  const next = guessMeal();
   const sections = MEALS.map((m) => {
     const list = byMeal.get(m.key);
-    const tk = list.reduce((a, x) => a + (x.kcal || 0), 0);
-    return h('div.mt-12',
-      h('div.row.between', h('h4', m.label), h('div.row', h('span.small.muted', list.length ? `${fmtNum(tk)} kcal` : ''), h('button.btn.sm.ghost', { type: 'button', onclick: () => openAddFood(date, m.key) }, icon('plus', 15), 'Ajouter'))),
-      list.length ? h('div', list.map((it) => h('div.food-row',
-        h('div', h('div', it.name, it.qty ? h('span.muted', ` · ${fmtNum(it.qty)} g`) : null), h('div.food-macros', `P ${fmtNum(it.protein, 1)} · G ${fmtNum(it.carbs, 1)} · L ${fmtNum(it.fat, 1)} · F ${fmtNum(it.fiber, 1)}`)),
-        h('span.num', `${fmtNum(it.kcal)} kcal`),
-        h('button.icon-btn', { type: 'button', 'aria-label': 'Supprimer', onclick: () => { remove('foodlog', it.id); toast('Aliment retiré'); requestRender(); } }, icon('trash', 16))))) : null);
+    const tot = sumItems(list);
+    const prev = list.length ? null : lastMeal(log, date, m.key);
+    return h('div.meal-block',
+      h('div.meal-block-head',
+        h('div', h('h4', m.label), h('span.small.muted', list.length ? `${fmtNum(tot.kcal)} kcal · P ${fmtNum(tot.protein)} g` : 'Rien de saisi')),
+        h('a.btn.sm' + (!list.length && m.key === next && date === ctx.today ? '.primary' : ''), { href: `#/repas/${date}/${m.key}` }, icon('plus', 15), list.length ? 'Compléter' : 'Ajouter')),
+      list.length ? h('div', list.map((it) => loggedRow(it, () => requestRender()))) : null,
+      prev ? h('button.btn.sm.ghost.mt-8', { type: 'button', onclick: () => { for (const it of prev.items) put('foodlog', `${date}_${uid()}`, cloneItem(it, date, m.key)); toast(`${prev.items.length} aliment(s) repris`); requestRender(); } }, icon('sync', 15), `Reprendre celui du ${fmtDate.shortW(prev.date)} (${fmtNum(sumItems(prev.items).kcal)} kcal)`) : null);
   });
   return h('section.card',
-    h('div.card-head', h('h3', icon('apple', 18), 'Aliments consommés'), h('button.btn.sm.primary', { type: 'button', onclick: () => openAddFood(date, guessMeal()) }, icon('plus', 16), 'Ajouter')),
-    h('p.small.muted', 'Détaille tes aliments pour un suivi précis : les totaux sont alors calculés automatiquement. Sinon, saisis simplement les totaux du jour à côté.'),
+    h('div.card-head', h('h3', icon('apple', 18), 'Mes repas'), h('a.btn.sm.primary', { href: `#/repas/${date}/${next}` }, icon('plus', 16), 'Ajouter un aliment')),
     sections,
-    items.length ? h('div.mt-12.row.wrap', h('button.btn.sm.ghost', { type: 'button', onclick: () => copyFromYesterday(date) }, 'Copier les aliments d’hier')) : h('div.mt-12.row.wrap', h('button.btn.sm.ghost', { type: 'button', onclick: () => copyFromYesterday(date) }, 'Reprendre les aliments d’hier')),
+    h('div.mt-12.row.wrap', h('button.btn.sm.ghost', { type: 'button', onclick: () => copyFromYesterday(date) }, icon('sync', 15), 'Reprendre toute la journée d’hier')),
   );
-}
-
-function guessMeal() {
-  const hr = new Date().getHours();
-  return hr < 10 ? 'petit-dejeuner' : hr < 15 ? 'dejeuner' : hr < 18 ? 'collation' : 'diner';
 }
 
 function copyFromYesterday(date) {
   const y = addDays(date, -1);
   const prev = [...state.foodlog.values()].filter((f) => f.date === y);
   if (!prev.length) { toast('Aucun aliment saisi la veille', 'err'); return; }
-  for (const f of prev) {
-    const { id, updatedAt, ...rest } = f;
-    put('foodlog', `${date}_${uid()}`, { ...rest, date, createdAt: new Date().toISOString() });
-  }
+  for (const f of prev) put('foodlog', `${date}_${uid()}`, cloneItem(f, date, f.meal));
   toast(`${prev.length} aliment(s) copié(s)`);
   requestRender();
 }
@@ -145,8 +137,8 @@ function totalsCard(date, day, nut) {
   const save = (k, v) => { patchDay(date, { [k]: v ?? undefined }); requestRender(); };
   const mk = (k, label, unit, opts = {}) => field(label, numberInput({ value: detail && k !== 'meals' ? nut[k === 'kcalIn' ? 'kcal' : k] : day[k], unit, inputmode: opts.int ? 'numeric' : 'decimal', onChange: (v) => save(k, v === null ? null : opts.int ? Math.round(v) : round(v, 1)) }));
   const box = h('section.card',
-    h('div.card-head', h('h3', icon('edit', 18), 'Saisie rapide des totaux')),
-    detail ? h('p.small.muted', 'Les totaux sont calculés à partir des aliments détaillés. Supprime les aliments pour revenir à la saisie des totaux.') : h('p.small.muted', 'Tu peux simplement recopier les totaux de la journée (étiquettes, autre appli, estimation).'),
+    h('div.card-head', h('h3', icon('edit', 18), 'Ou seulement les totaux')),
+    detail ? h('p.small.muted', 'Les totaux sont calculés à partir des aliments détaillés. Supprime les aliments pour revenir à la saisie des totaux.') : h('p.small.muted', 'Pas envie de détailler ? Recopie simplement les totaux de la journée (étiquettes, autre appli, estimation).'),
     h('div.fields', mk('kcalIn', 'Calories', 'kcal', { int: true }), mk('protein', 'Protéines', 'g'), mk('carbs', 'Glucides', 'g'), mk('fat', 'Lipides', 'g'), mk('fiber', 'Fibres', 'g'), mk('meals', 'Nombre de repas', '', { int: true })),
   );
   if (detail) box.querySelectorAll('input').forEach((i, k) => { if (k < 5) i.disabled = true; });

@@ -5,7 +5,7 @@
 import { round } from './util.js';
 
 const OFF = 'https://world.openfoodfacts.org';
-const OFF_FR = 'https://fr.openfoodfacts.org';
+const OFF_SEARCH = 'https://search.openfoodfacts.org/search'; // moteur de recherche plein texte d'Open Food Facts
 const FIELDS = 'code,product_name,product_name_fr,generic_name_fr,brands,quantity,serving_size,serving_quantity,nutriments,nutriscore_grade,image_front_small_url';
 
 function num(v) {
@@ -50,18 +50,43 @@ async function getJson(url, timeoutMs = 15000) {
     return await res.json();
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('Open Food Facts ne répond pas (connexion lente ?)');
-    if (e instanceof TypeError) throw new Error('Pas de connexion internet : seule ta bibliothèque est disponible.');
+    if (e instanceof TypeError) {
+      throw new Error(typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'Pas de connexion internet : ta bibliothèque et les aliments génériques restent disponibles.'
+        : 'Open Food Facts ne répond pas pour le moment. Ta bibliothèque et les aliments génériques restent disponibles.');
+    }
     throw e;
   } finally {
     clearTimeout(t);
   }
 }
 
-// Recherche par nom, produits vendus en France, triés par popularité.
-export async function searchOff(query, { page = 1, pageSize = 24 } = {}) {
-  const q = encodeURIComponent(query.trim());
-  const url = `${OFF_FR}/cgi/search.pl?search_terms=${q}&search_simple=1&action=process&json=1&page=${page}&page_size=${pageSize}`
-    + `&sort_by=unique_scans_n&tagtype_0=countries&tag_contains_0=contains&tag_0=france&fields=${FIELDS}`;
+// Recherche par nom, produits vendus en France, les plus scannés d'abord.
+// 1) le moteur de recherche renvoie les codes des produits (rapide et fiable) ;
+// 2) une seule requête récupère leurs valeurs nutritionnelles.
+// En secours : l'ancienne recherche d'Open Food Facts.
+export async function searchOff(query, { page = 1, pageSize = 12 } = {}) {
+  const clean = query.trim().replace(/[^\p{L}\p{N}\s'%.,-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return { count: 0, items: [] };
+  let codes = null;
+  let count = 0;
+  try {
+    const q = encodeURIComponent(`${clean} countries:"en:france"`);
+    const d = await getJson(`${OFF_SEARCH}?q=${q}&langs=fr&page=${page}&page_size=${pageSize}&sort_by=-unique_scans_n&fields=code`, 12000);
+    codes = (d.hits || []).map((x) => String(x.code || '')).filter((c) => /^\d{6,14}$/.test(c));
+    count = d.count || codes.length;
+  } catch { codes = null; }
+  if (codes) {
+    if (!codes.length) return { count: 0, items: [] };
+    // fiches produit : service rapide et fiable d'Open Food Facts (les recherches « lourdes » sont souvent saturées)
+    const res = await Promise.allSettled(codes.slice(0, 10).map((c) => getJson(`${OFF}/api/v2/product/${c}.json?fields=${FIELDS}`, 12000)));
+    const items = res.map((r) => (r.status === 'fulfilled' && r.value?.status === 1 ? fromOff(r.value.product) : null)).filter(Boolean);
+    if (!items.length && res.every((r) => r.status === 'rejected')) throw res[0].reason;
+    return { count, items };
+  }
+  const q = encodeURIComponent(clean);
+  const url = `${OFF}/cgi/search.pl?search_terms=${q}&search_simple=1&action=process&json=1&page=${page}&page_size=${pageSize}`
+    + `&sort_by=unique_scans_n&tagtype_0=countries&tag_contains_0=contains&tag_0=france&lc=fr&fields=${FIELDS}`;
   const data = await getJson(url, 20000);
   return {
     count: data.count || 0,

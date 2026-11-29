@@ -165,7 +165,7 @@ function exerciseBlock(ex, i, env) {
     h('details.mt-12', h('summary.small.muted', 'Consignes techniques et alternative'),
       h('ul.cues', def.cues.map((c) => h('li', c))),
       h('p.small.muted', `Matériel : ${def.equip}. Alternative : ${def.alt}`),
-      ctx.settings.subs?.[ex.exId] ? h('p.small.text2', `Tu as remplacé cet exercice par « ${ctx.settings.subs[ex.exId]} » (Paramètres).`) : null),
+      ctx.settings.subs?.[ex.exId] ? h('p.small.text2', `Tu as remplacé cet exercice par « ${ctx.settings.subs[ex.exId]} » (Réglages).`) : null),
     hist.length ? h('details', h('summary.small.muted', 'Dernières séances'),
       h('table.table.compact.mt-8', h('tbody', hist.map((x) => h('tr', h('td', fmtDate.short(x.date)), h('td', x.sets.map((s) => def.unit === 's' ? `${s.r} s` : `${fmtNum(s.w || 0, 1)}×${s.r}`).join(' · ')))))))
       : null,

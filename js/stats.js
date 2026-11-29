@@ -659,7 +659,7 @@ export function alerts(ctx) {
   if (state.mode === 'local' && t >= addDays(START, 2)) {
     const last = ctx.settings.meta?.lastExportAt;
     const days = last ? diffDays(last.slice(0, 10), t) : null;
-    if (days === null || days >= 7) out.push({ tone: 'warn', text: last ? `Dernière sauvegarde il y a ${days} jours : exporte tes données vers iCloud Drive (Paramètres → Données).` : 'Aucune sauvegarde : exporte tes données vers iCloud Drive une fois par semaine (Paramètres → Données).', href: '#/parametres' });
+    if (days === null || days >= 7) out.push({ tone: 'warn', text: last ? `Dernière sauvegarde il y a ${days} jours : exporte tes données vers iCloud Drive (Réglages → Données).` : 'Aucune sauvegarde : exporte tes données vers iCloud Drive une fois par semaine (Réglages → Données).', href: '#/parametres' });
   }
   return out;
 }

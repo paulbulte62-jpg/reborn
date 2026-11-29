@@ -17,7 +17,7 @@ export function render(root) {
   const ctx = buildCtx();
   const s = ctx.settings;
   const t = computeTargets(s);
-  root.appendChild(h('div.page-head', h('div', h('h1', 'Paramètres'), h('div.sub', 'Toutes les hypothèses du programme sont ici, explicites et modifiables.'))));
+  root.appendChild(h('div.page-head', h('div', h('h1', 'Réglages'), h('div.sub', 'Toutes les hypothèses du programme sont ici, explicites et modifiables.'))));
 
   root.appendChild(programCard(ctx));
   root.appendChild(trackingCard(ctx));

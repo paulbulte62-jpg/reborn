@@ -119,10 +119,10 @@ export function sessionCards(iso, ctx) {
       h('ul.cues',
         isTracked(ctx.settings, 'measure', iso) ? h('li', 'Pèse-toi le matin à jeun (après les toilettes) et prends tes mensurations.') : null,
         isTracked(ctx.settings, 'photos', iso) ? h('li', 'Prends tes 3 photos de départ (face, profil, dos) : même lumière, même tenue, même distance.') : null,
-        h('li', 'Regarde ta première semaine dans Entraînements et prépare ton matériel.'),
-        ctx.settings.program?.runs || !ctx.settings.program ? h('li', 'Si tu les connais : chrono de course récent, FC max et FC de repos dans Paramètres.') : null,
+        h('li', 'Regarde ta première semaine dans Programme et prépare ton matériel.'),
+        ctx.settings.program?.runs || !ctx.settings.program ? h('li', 'Si tu les connais : chrono de course récent, FC max et FC de repos dans Réglages.') : null,
         isTracked(ctx.settings, 'nutrition', iso) ? h('li', 'Commence le suivi de tes repas aujourd’hui pour calibrer tes habitudes.') : null),
-      h('div.row.wrap', h('a.btn.sm', { href: '#/evolution' }, 'Mesures & photos'), h('a.btn.sm', { href: '#/parametres' }, 'Paramètres'), h('a.btn.sm', { href: '#/entrainements' }, 'Voir le programme')),
+      h('div.row.wrap', h('a.btn.sm', { href: '#/evolution' }, 'Mesures & photos'), h('a.btn.sm', { href: '#/parametres' }, 'Réglages'), h('a.btn.sm', { href: '#/entrainements' }, 'Voir le programme')),
     ));
   }
   if (plan.lift) {
