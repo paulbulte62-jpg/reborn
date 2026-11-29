@@ -2,9 +2,9 @@
 import { state, patchDay, updateSettings } from '../store.js';
 import { h, icon, toast, modal, numberInput, scale, progressBar, field, confirmDialog } from '../ui.js';
 import { ring } from '../charts.js';
-import { dayStatus, STATUS_LABEL, recoveryScore, TASK_LABELS, activitySport } from '../stats.js';
+import { dayStatus, STATUS_LABEL, recoveryScore, TASK_LABELS, activitySport, OFF_REASONS } from '../stats.js';
 import { SESSIONS } from '../exercises.js';
-import { RUN_KIND_LABEL, dayPlan, weekDates, WEEKS, prescription, inProgram } from '../program.js';
+import { RUN_KIND_LABEL, dayPlan, weekDates, WEEKS, prescription, inProgram, isTracked } from '../program.js';
 import { sessionTotals, ZONES, BIKE_ZONES, SWIM_ZONES, zonePaceText, zoneHrText, fmtPace100 } from '../running.js';
 import { fmtMin } from '../multisport.js';
 import { fmtNum, fmtDate, fmtDuration, fmtPace, round, addDays, todayISO } from '../util.js';
@@ -35,8 +35,9 @@ export function checklistCard(iso, ctx, { compact = false } = {}) {
     measure: 'Auto : dès qu’un poids est saisi ce jour',
     photos: 'Auto : dès qu’une photo est ajoutée ce jour',
   };
-  const labelFor = (key) => {
-    if (key === 'lift' && st.plan.session) return `Musculation · ${st.plan.session.name}`;
+  const labelFor = (key, fallback) => {
+    if (key.startsWith('h:')) return fallback;
+    if (key === 'lift' && st.plan.session) return `${st.plan.session.renfo ? 'Renforcement' : 'Musculation'} · ${st.plan.session.name}`;
     if (key === 'run' && st.plan.runSpec) return st.plan.runSpec.sport === 'tri' ? 'Triathlon · Jour J' : `Course · ${st.plan.runSpec.type}`;
     if (key === 'bike' && st.plan.bikeSpec) return `Vélo · ${st.plan.bikeSpec.type}`;
     if (key === 'swim' && st.plan.swimSpec) return `Natation · ${st.plan.swimSpec.type}`;
@@ -45,9 +46,17 @@ export function checklistCard(iso, ctx, { compact = false } = {}) {
   };
   const list = h('div.checklist', st.items.map((it) => h('button.check' + (it.done ? '.done' : ''), { type: 'button', onclick: () => toggle(it), 'aria-pressed': it.done ? 'true' : 'false' },
     h('span.check-box', icon('check', 16)),
-    h('span.check-label', labelFor(it.key), compact ? null : h('div.check-meta', it.overridden ? 'Modifié manuellement' : hints[it.key])),
+    h('span.check-label', labelFor(it.key, it.label), compact ? null : h('div.check-meta', it.habit ? 'Habitude personnelle : à cocher toi-même' : it.overridden ? 'Modifié manuellement' : hints[it.key])),
   )));
   const canValidate = iso <= ctx.today;
+  if (st.off) {
+    return h('section.card',
+      h('div.card-head', h('h3', icon('moon', 18), 'Journée off'), h('span.pill.st-off', OFF_REASONS[st.off] || 'Imprévu')),
+      h('div.off-banner',
+        h('span', 'Cette journée ne compte pas dans tes statistiques et ne casse pas ta série. Les séances prévues ne sont pas comptées comme manquées.'),
+        h('button.btn.sm', { type: 'button', onclick: () => { patchDay(iso, { off: undefined }); toast('Journée de nouveau comptée'); requestRender(); } }, 'Annuler la journée off')),
+      h('p.small.muted.mt-12', 'Tu peux quand même noter tes repas, ton poids ou ton ressenti si tu le souhaites.'));
+  }
   const validate = async () => {
     if (st.validated) {
       patchDay(iso, { validatedAt: undefined });
@@ -69,7 +78,28 @@ export function checklistCard(iso, ctx, { compact = false } = {}) {
         h('span.small.muted', st.validated ? `Validée le ${new Date(st.day.validatedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Valide ta journée une fois terminée : le taux de réalisation est figé dans tes statistiques (tu peux encore la modifier).'),
         h('button.btn' + (st.validated ? '' : '.primary'), { type: 'button', onclick: validate }, st.validated ? 'Rouvrir la journée' : 'Valider ma journée'))
       : h('p.small.muted.mt-12', 'Journée à venir : la validation sera possible le jour même.'),
+    compact || st.validated ? null : h('div.mt-8', h('button.btn.sm.ghost', { type: 'button', onclick: () => offDialog(iso) }, icon('moon', 15), 'Malade, blessé ou en déplacement ? Journée off')),
   );
+}
+
+// Journée (ou période) « off » : maladie, blessure, voyage… non comptée dans les statistiques.
+export function offDialog(iso) {
+  const reason = h('select', Object.entries(OFF_REASONS).map(([k, l]) => h('option', { value: k }, l)));
+  const until = h('input', { type: 'date', value: iso, min: iso });
+  modal({
+    title: 'Journée off',
+    body: h('div.stack',
+      h('p.text2', 'La vie a parfois d’autres plans. Une journée off ne compte pas dans ta régularité, ne casse pas ta série, et ses séances ne sont pas comptées comme manquées.'),
+      h('div.fields', field('Motif', reason), field('Jusqu’au (inclus)', until, 'Laisse la même date pour un seul jour')),
+      h('p.small.muted', 'En cas de maladie avec fièvre ou de blessure, le repos fait partie du programme : tu reprendras progressivement.')),
+    actions: [{ label: 'Annuler' }, { label: 'Confirmer', primary: true, onClick: () => {
+      let end = until.value && until.value >= iso ? until.value : iso;
+      let n = 0;
+      for (let d = iso; d <= end && n < 60; d = addDays(d, 1)) { if (inProgram(d)) { patchDay(d, { off: reason.value }); n++; } }
+      toast(n > 1 ? `${n} journées off enregistrées` : 'Journée off enregistrée');
+      requestRender();
+    } }],
+  });
 }
 
 // ------------------------------------------------------------------ séances du jour
@@ -87,10 +117,11 @@ export function sessionCards(iso, ctx) {
     out.push(h('section.card.session-card.rest',
       h('div.card-head', h('h3', icon('star', 18), 'Jour 0 · Bilan de départ'), h('span.tag.rest', 'Pas de séance')),
       h('ul.cues',
-        h('li', 'Pèse-toi le matin à jeun (après les toilettes) et prends tes mensurations.'),
-        h('li', 'Prends tes 3 photos de départ (face, profil, dos) : même lumière, même tenue, même distance.'),
-        h('li', 'Vérifie tes paramètres : chrono de course récent, FC max et FC de repos si tu les connais.'),
-        h('li', 'Commence le suivi de tes repas aujourd’hui pour calibrer tes habitudes.')),
+        isTracked(ctx.settings, 'measure', iso) ? h('li', 'Pèse-toi le matin à jeun (après les toilettes) et prends tes mensurations.') : null,
+        isTracked(ctx.settings, 'photos', iso) ? h('li', 'Prends tes 3 photos de départ (face, profil, dos) : même lumière, même tenue, même distance.') : null,
+        h('li', 'Regarde ta première semaine dans Entraînements et prépare ton matériel.'),
+        ctx.settings.program?.runs || !ctx.settings.program ? h('li', 'Si tu les connais : chrono de course récent, FC max et FC de repos dans Paramètres.') : null,
+        isTracked(ctx.settings, 'nutrition', iso) ? h('li', 'Commence le suivi de tes repas aujourd’hui pour calibrer tes habitudes.') : null),
       h('div.row.wrap', h('a.btn.sm', { href: '#/evolution' }, 'Mesures & photos'), h('a.btn.sm', { href: '#/parametres' }, 'Paramètres'), h('a.btn.sm', { href: '#/entrainements' }, 'Voir le programme')),
     ));
   }

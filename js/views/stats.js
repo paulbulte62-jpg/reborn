@@ -1,7 +1,7 @@
 import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, barChart } from '../charts.js';
-import { buildCtx, globalStats, weekSummary, weeklyReview, badges, milestones, STATUS_LABEL, programDates, dayStatus } from '../stats.js';
+import { buildCtx, globalStats, weekSummary, weeklyReview, badges, milestones, STATUS_LABEL, programDates, dayStatus, habitStats } from '../stats.js';
 import { WEEKS, WEEKS_COUNT, WEEK1, BLOCS, START, END, weekDates, weekOf, weekEnd, inProgram, PROGRAM } from '../program.js';
 import { fmtDate, fmtNum, fmtSigned, weekday, addDays } from '../util.js';
 
@@ -73,6 +73,19 @@ export function render(root) {
   const sc = (k, name, color) => ({ name, color, points: days.filter((d) => d[k] > 0).map((d) => ({ x: d.date, y: d[k] })), style: 'linedots', r: 3, format: (v) => `${v}/5` });
   lineChart(feelC, { height: 190, yMin: 1, yMax: 5, series: [sc('fatigue', 'Fatigue', 'var(--c-orange)'), sc('soreness', 'Courbatures', 'var(--c-magenta)'), sc('motivation', 'Motivation', 'var(--c-aqua)')], yFormat: (v) => fmtNum(v), empty: 'Renseigne fatigue, courbatures et motivation dans la fiche du jour.' });
 
+  // habitudes personnelles
+  const habits = habitStats(ctx);
+  if (habits.length) {
+    root.appendChild(h('div.section-title', h('h2', 'Mes habitudes'), h('span.small.muted', 'Les journées off ne comptent pas')));
+    root.appendChild(h('section.card', h('div.table-scroll', h('table.table',
+      h('thead', h('tr', h('th', 'Habitude'), h('th', 'Série en cours'), h('th', '7 derniers jours'), h('th', '30 derniers jours'))),
+      h('tbody', habits.map((hb) => h('tr',
+        h('td', h('b', hb.label), hb.since ? h('div.small.muted', `depuis le ${fmtDate.short(hb.since)}`) : null),
+        h('td', hb.days ? `${hb.streak} jour${hb.streak > 1 ? 's' : ''}` : '–'),
+        h('td', hb.rate7 !== null ? h('div', `${hb.rate7} %`, h('div.mt-8', progressBar(hb.rate7, { small: true, label: hb.label }))) : '–'),
+        h('td', hb.rate30 !== null ? `${hb.rate30} %` : '–'))))))));
+  }
+
   // jalons
   const ms = milestones(ctx);
   root.appendChild(h('div.section-title', h('h2', 'Objectifs intermédiaires')));
@@ -96,7 +109,7 @@ function kpi(label, value, unit, sub) {
 
 function legend() {
   return h('div.row.wrap.small.muted', { style: { gap: '10px' } },
-    [['reussie', 'Réussie'], ['partielle', 'Partielle'], ['non_realisee', 'Non réalisée'], ['future', 'À venir']].map(([k, l]) => h('span.row', { style: { gap: '5px' } }, h('span.heat-cell.' + k, { style: { width: '10px', height: '10px', borderRadius: '3px' } }), l)));
+    [['reussie', 'Réussie'], ['partielle', 'Partielle'], ['non_realisee', 'Non réalisée'], ['off', 'Off'], ['future', 'À venir']].map(([k, l]) => h('span.row', { style: { gap: '5px' } }, h('span.heat-cell.' + k, { style: { width: '10px', height: '10px', borderRadius: '3px' } }), l)));
 }
 
 function heatmap(ctx) {
@@ -116,7 +129,7 @@ function heatmap(ctx) {
 
 function cell(d, ctx) {
   const st = dayStatus(d, ctx);
-  const cls = st.counted ? st.status : d === ctx.today ? 'en_cours' : 'future';
+  const cls = st.off ? 'off' : st.counted ? st.status : d === ctx.today ? 'en_cours' : 'future';
   return h('a.heat-cell.' + cls + (d === ctx.today ? '.today' : ''), { href: '#/jour/' + d, title: `${fmtDate.long(d)} · ${STATUS_LABEL[st.status]}${st.counted ? ` · ${st.rate} %` : ''}` });
 }
 

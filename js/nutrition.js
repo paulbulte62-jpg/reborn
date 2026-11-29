@@ -38,7 +38,7 @@ export function nutritionForGoal(body, pace, weight) {
 export function defaultSettings() {
   return {
     // renseigné au premier lancement (écran « Ton point de départ »)
-    profile: { heightCm: null, startWeight: null, startBf: null, refWeight: null, refBf: null, age: null, sex: null },
+    profile: { name: null, heightCm: null, startWeight: null, startBf: null, refWeight: null, refBf: null, age: null, sex: null },
     nutrition: { formula: 'katch', activity: 1.55, deficit: 450, proteinPerKg: 1.9, fatPerKg: 0.8, fiberPer1000: 14, waterMl: 3000, kcalTolerance: 10, tdeeOverride: null, override: {} },
     steps: { goal: 10000 },
     running: { refDist: null, refTime: null, refDate: null, hrMax: null, hrRest: null },
@@ -48,6 +48,8 @@ export function defaultSettings() {
     goals: { weeklyLossKg: null, pace: 'modere', targetWeight: null },
     overrides: {},
     subs: {},
+    track: {},   // suivi à la carte : false = non suivi, date ISO = suivi à partir de ce jour
+    habits: [],  // habitudes personnelles : { id, label, since, until }
     createdAt: new Date().toISOString(),
   };
 }
@@ -61,6 +63,8 @@ export function withDefaults(s) {
   out.nutrition.override = { ...((s || {}).nutrition?.override || {}) };
   out.overrides = { ...((s || {}).overrides || {}) };
   out.subs = { ...((s || {}).subs || {}) };
+  out.track = { ...((s || {}).track || {}) };
+  out.habits = Array.isArray((s || {}).habits) ? s.habits.filter((x) => x && x.id && x.label).map((x) => ({ ...x })) : [];
   return out;
 }
 
@@ -90,8 +94,14 @@ export function computeTargets(settings) {
     tdee = n.tdeeOverride;
     lines.push(`Dépense totale remplacée par ta valeur mesurée : ${Math.round(tdee)} kcal`);
   }
-  const kcalAuto = Math.round((tdee - n.deficit) / 10) * 10;
-  lines.push(n.deficit > 0 ? `Objectif = ${Math.round(tdee)} − ${n.deficit} kcal de déficit = ${kcalAuto} kcal` : n.deficit < 0 ? `Objectif = ${Math.round(tdee)} + ${-n.deficit} kcal de surplus = ${kcalAuto} kcal` : `Objectif = dépense totale (maintien) = ${kcalAuto} kcal`);
+  const kcalRaw = Math.round((tdee - n.deficit) / 10) * 10;
+  let kcalAuto = kcalRaw;
+  // plancher de sécurité : jamais sous le métabolisme de base, ni sous 1 200 kcal (femme) / 1 500 kcal (homme)
+  const floor = Math.ceil(Math.max(bmr, p.sex === 'F' ? 1200 : p.sex === 'H' ? 1500 : 1350) / 10) * 10;
+  const floored = n.deficit > 0 && kcalAuto < floor;
+  if (floored) kcalAuto = Math.min(floor, Math.round(tdee / 10) * 10);
+  lines.push(n.deficit > 0 ? `Objectif = ${Math.round(tdee)} − ${n.deficit} kcal de déficit = ${kcalRaw} kcal` : n.deficit < 0 ? `Objectif = ${Math.round(tdee)} + ${-n.deficit} kcal de surplus = ${kcalAuto} kcal` : `Objectif = dépense totale (maintien) = ${kcalAuto} kcal`);
+  if (floored) lines.push(`Plancher de sécurité : objectif relevé à ${kcalAuto} kcal pour ne pas descendre sous ton métabolisme de base. La perte sera un peu plus lente, mais durable.`);
   const o = n.override || {};
   const kcal = o.kcal || kcalAuto;
   const protein = o.protein || Math.round((n.proteinPerKg * w) / 5) * 5;
@@ -101,11 +111,12 @@ export function computeTargets(settings) {
   const fiber = o.fiber || Math.round((n.fiberPer1000 * kcal) / 1000);
   lines.push(`Protéines = ${String(n.proteinPerKg).replace('.', ',')} g × ${w} kg ≈ ${protein} g · Lipides = ${String(n.fatPerKg).replace('.', ',')} g × ${w} kg ≈ ${fat} g`);
   lines.push(`Glucides = (${kcal} − ${protein} × 4 − ${fat} × 9) ÷ 4 ≈ ${carbsAuto} g · Fibres = ${n.fiberPer1000} g par 1000 kcal ≈ ${fiber} g`);
-  const weeklyLoss = (n.deficit * 7) / KCAL_PER_KG;
+  const deficitEff = floored ? Math.max(0, Math.round(tdee - kcalAuto)) : n.deficit;
+  const weeklyLoss = (deficitEff * 7) / KCAL_PER_KG;
   return {
     bmr: Math.round(bmr), formula, lbm: lbm ? round(lbm, 1) : null, mifflin: mifflin ? Math.round(mifflin) : null,
     tdee: Math.round(tdee), kcal, kcalAuto, protein, fat, carbs, fiber, waterMl: n.waterMl,
-    deficit: n.deficit, deficitPct: round((n.deficit / tdee) * 100, 0), weeklyLoss: round(weeklyLoss, 2),
+    deficit: n.deficit, deficitEff, floored, deficitPct: round((deficitEff / tdee) * 100, 0), weeklyLoss: round(weeklyLoss, 2),
     weeklyLossPct: round((weeklyLoss / w) * 100, 2),
     lines,
   };

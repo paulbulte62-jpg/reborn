@@ -2,10 +2,10 @@
 import { state, load, onChange, checkRemote, patchDay, put, pendingCount, updateSettings, importAll } from './store.js';
 import { h, icon, clear, modal, toast, numberInput, scale, field } from './ui.js';
 import { todayISO, fmtDate, fmtNum } from './util.js';
-import { inProgram, START, END, configureProgram } from './program.js';
+import { inProgram, START, END, configureProgram, isTracked, habitsOn } from './program.js';
 import { setRenderer, requestRender } from './bus.js';
 import { IS_LOCAL } from './config.js';
-import { programForm, applyFormRefs } from './views/programsetup.js';
+import { mountOnboarding } from './views/onboarding.js';
 
 import * as Dashboard from './views/dashboard.js';
 import * as Calendar from './views/calendar.js';
@@ -65,81 +65,17 @@ function needsOnboarding() {
   return !(p.startWeight > 0 && p.heightCm > 0) || state.settings.meta?.onboarding === 'program';
 }
 
-// Étape 2 du premier lancement : choix des sports, du nombre de séances et de l'objectif.
-function renderProgramStep() {
-  clear(main);
-  ['sidebar', 'tabbar', 'topbar'].forEach((id) => clear(document.getElementById(id)));
-  const form = programForm(state.settings, { fresh: true });
-  main.appendChild(h('div.view', h('div.card', { style: { maxWidth: '900px', margin: '4vh auto' } },
-    h('div.brand-mark', { style: { marginBottom: '14px' } }, 'R'),
-    h('h2', 'Ton programme'),
-    h('p.muted', 'Quelques questions sur tes objectifs : ton programme complet est construit pour toi (séances, progression, semaines allégées, calories, affûtage avant une épreuve).'),
-    h('div.mt-16', form.el),
-    h('button.btn.primary.block.mt-16', { type: 'button', onclick: () => {
-      const v = form.getValue();
-      if (v?.error) { toast(v.error, 'err', 3500); return; }
-      if (!v) { toast('Corrige d’abord les points signalés', 'err'); return; }
-      updateSettings((s) => {
-        applyFormRefs(s, v, todayISO(), { fresh: true });
-        s.meta = { ...(s.meta || {}) };
-        delete s.meta.onboarding;
-      });
-      toast('Programme créé, bon courage !');
-      location.hash = '#/';
-      render();
-    } }, 'Créer mon programme'))));
-}
-
-// Premier lancement : point de départ (aucune donnée personnelle n'est écrite dans le code).
-function renderOnboarding() {
-  clear(main);
-  ['sidebar', 'tabbar', 'topbar'].forEach((id) => clear(document.getElementById(id)));
-  const v = { heightCm: null, startWeight: null, startBf: null, age: null, sex: null };
-  const sex = h('select', h('option', { value: '' }, 'Non renseigné'), h('option', { value: 'H' }, 'Homme'), h('option', { value: 'F' }, 'Femme'));
-  const fileInp = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden' });
-  fileInp.addEventListener('change', async () => {
-    const f = fileInp.files?.[0];
-    if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (!data.collections) throw new Error('fichier non reconnu');
-      await importAll(data);
-      toast('Sauvegarde restaurée');
-      render();
-    } catch (e) { toast('Import impossible : ' + e.message, 'err', 4000); }
-  });
-  main.appendChild(h('div.view', h('div.lock-screen.card', { style: { maxWidth: '560px', textAlign: 'left' } },
-    h('div.brand-mark', { style: { marginBottom: '14px' } }, 'R'),
-    h('h2', 'Ton point de départ'),
-    h('p.muted', 'Ces mesures servent de référence pour tes objectifs caloriques, tes courbes et tes jalons. Tout reste modifiable ensuite dans Paramètres.'),
-    h('div.fields.mt-16',
-      field('Taille', numberInput({ unit: 'cm', inputmode: 'numeric', onChange: (x) => { v.heightCm = x; } })),
-      field('Poids actuel', numberInput({ unit: 'kg', onChange: (x) => { v.startWeight = x; } })),
-      field('Masse grasse', numberInput({ unit: '%', onChange: (x) => { v.startBf = x; } }), 'Facultatif (balance)'),
-      field('Âge', numberInput({ unit: 'ans', inputmode: 'numeric', onChange: (x) => { v.age = x ? Math.round(x) : null; } }), 'Facultatif'),
-      field('Sexe', sex, 'Facultatif')),
-    h('button.btn.primary.block.mt-16', { type: 'button', onclick: () => {
-      document.activeElement?.blur?.();
-      if (!(v.heightCm > 100 && v.heightCm < 250) || !(v.startWeight > 30 && v.startWeight < 300)) { toast('Indique ta taille (cm) et ton poids (kg)', 'err'); return; }
-      updateSettings((s) => {
-        s.profile = { ...s.profile, heightCm: v.heightCm, startWeight: v.startWeight, refWeight: v.startWeight, startBf: v.startBf || null, refBf: v.startBf || null, age: v.age, sex: sex.value || null };
-        s.meta = { ...(s.meta || {}), onboarding: 'program' };
-      });
-      toast('Profil enregistré');
-      render();
-    } }, 'Commencer'),
-    h('div.divider'),
-    h('p.small.muted', 'Tu as déjà une sauvegarde (version PC ou autre appareil) ?'),
-    h('button.btn.block', { type: 'button', onclick: () => fileInp.click() }, icon('upload', 18), 'Restaurer un fichier de sauvegarde'), fileInp)));
-}
-
 export function render({ keepScroll = false } = {}) {
   if (!state.ready) return;
   if (needsOnboarding()) {
-    const p = state.settings.profile;
-    if (p.startWeight > 0 && p.heightCm > 0) renderProgramStep(); else renderOnboarding();
+    // premier lancement : questionnaire pas à pas (rien n'est enregistré avant la fin)
+    ['sidebar', 'tabbar', 'topbar'].forEach((id) => clear(document.getElementById(id)));
+    document.querySelector('.fab')?.remove();
+    document.body.classList.add('onboarding');
+    mountOnboarding(main, () => render());
     return;
   }
+  document.body.classList.remove('onboarding');
   configureProgram(state.settings);
   const route = parseRoute();
   const y = window.scrollY;
@@ -225,18 +161,32 @@ export function openQuickAdd() {
     patchDay(date, { waterMl: v });
     waterOut.textContent = `${fmtNum(v / 1000, 2)} L`;
   };
+  const tr = (k) => isTracked(state.settings, k, date);
+  const habits = habitsOn(state.settings, date);
+  const habitRow = (hb) => {
+    const key = 'h:' + hb.id;
+    const btn = h('button.check' + (state.days.get(date)?.checks?.[key] ? '.done' : ''), { type: 'button', onclick: () => {
+      const cur = state.days.get(date) || { date };
+      const checks = { ...(cur.checks || {}) };
+      if (checks[key]) delete checks[key]; else checks[key] = true;
+      patchDay(date, { checks });
+      btn.classList.toggle('done', !!checks[key]);
+    } }, h('span.check-box', icon('check', 16)), h('span.check-label', hb.label));
+    return btn;
+  };
   const content = h('div.stack',
     h('p.muted.small', `${fmtDate.long(date)}${inProgram(date) ? '' : ' (hors programme)'} · chaque champ est enregistré dès que tu le quittes.`),
+    habits.length && inProgram(date) ? h('div.checklist', habits.map(habitRow)) : null,
     h('div.fields',
-      field('Pas', numberInput({ value: day.steps, inputmode: 'numeric', placeholder: '10000', onChange: (v) => save({ steps: v === null ? undefined : Math.round(v) }) })),
+      tr('steps') ? field('Pas', numberInput({ value: day.steps, inputmode: 'numeric', placeholder: String(state.settings.steps.goal), onChange: (v) => save({ steps: v === null ? undefined : Math.round(v) }) })) : null,
       field('Poids du matin', numberInput({ value: body.weight, unit: 'kg', placeholder: 'kg', onChange: (v) => { put('body', date, { ...(state.body.get(date) || { date }), date, weight: v ?? undefined }); toast('Poids enregistré'); } })),
     ),
-    h('div.field', h('span.field-label', 'Eau'),
+    tr('water') ? h('div.field', h('span.field-label', 'Eau'),
       h('div.row.wrap', waterOut = h('b', `${fmtNum(water() / 1000, 2)} L`),
-        h('div.water-btns', [250, 500, 750].map((ml) => h('button.btn.sm', { type: 'button', onclick: () => addWater(ml) }, `+${ml} ml`)), h('button.btn.sm.ghost', { type: 'button', onclick: () => addWater(-250) }, '−250')))),
+        h('div.water-btns', [250, 500, 750].map((ml) => h('button.btn.sm', { type: 'button', onclick: () => addWater(ml) }, `+${ml} ml`)), h('button.btn.sm.ghost', { type: 'button', onclick: () => addWater(-250) }, '−250')))) : null,
     h('div.fields',
-      field('Calories (total du jour)', numberInput({ value: day.kcalIn, inputmode: 'numeric', unit: 'kcal', onChange: (v) => save({ kcalIn: v === null ? undefined : Math.round(v) }) }), 'Ignoré si tu détailles tes aliments'),
-      field('Protéines', numberInput({ value: day.protein, unit: 'g', onChange: (v) => save({ protein: v ?? undefined }) })),
+      tr('nutrition') ? field('Calories (total du jour)', numberInput({ value: day.kcalIn, inputmode: 'numeric', unit: 'kcal', onChange: (v) => save({ kcalIn: v === null ? undefined : Math.round(v) }) }), 'Ignoré si tu détailles tes aliments') : null,
+      tr('nutrition') ? field('Protéines', numberInput({ value: day.protein, unit: 'g', onChange: (v) => save({ protein: v ?? undefined }) })) : null,
       field('Sommeil', numberInput({ value: day.sleepH, unit: 'h', placeholder: '7,5', onChange: (v) => save({ sleepH: v ?? undefined }) })),
     ),
     h('div.field', h('span.field-label', 'Fatigue (1 = en forme, 5 = épuisé)'), scale({ value: day.fatigue, onChange: (v) => save({ fatigue: v ?? undefined }), ariaLabel: 'Fatigue' })),

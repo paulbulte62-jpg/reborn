@@ -57,7 +57,8 @@ export function render(root, params) {
       h('span', h('span.lg-bar', { style: { background: 'var(--good)' } }), 'Réussie'),
       h('span', h('span.lg-bar', { style: { background: 'var(--warning)' } }), 'Partielle'),
       h('span', h('span.lg-bar', { style: { background: 'var(--critical)' } }), 'Non réalisée'),
-      h('span', h('span.lg-bar', { style: { background: 'var(--accent)' } }), 'En cours'))));
+      h('span', h('span.lg-bar', { style: { background: 'var(--accent)' } }), 'En cours'),
+      h('span', h('span.lg-bar', { style: { background: 'repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 8px)' } }), 'Journée off'))));
 
   // résumé des semaines du mois
   const rows = [...weeksShown].sort((a, b) => a - b).map((n) => {
@@ -91,11 +92,12 @@ function dayCell(d, month, ctx) {
   const cls = ['cal-day'];
   if (d === ctx.today) cls.push('today');
   if (p.weekType === 'deload') cls.push('deload');
+  if (st.off) cls.push('is-off');
   const label = `${fmtDate.long(d)} : ${STATUS_LABEL[st.status]}${st.counted || st.status === 'en_cours' ? `, ${st.rate} %` : ''}`;
   return h('a.' + cls.join('.'), { href: '#/jour/' + d, title: label, 'aria-label': label, style: inMonth ? {} : { opacity: 0.55 } },
     h('div.cal-num', h('span', fmtDate.dayNum(d)), p.weekType === 'test' && p.runSpec?.isTest ? h('span.tag.test', 'Test') : p.holiday ? h('span.small.muted', '★') : null),
     h('div.cal-items', items),
-    h('div.cal-status.' + (st.counted || st.status === 'en_cours' ? st.status : 'none')),
+    h('div.cal-status.' + (st.off ? 'off' : st.counted || st.status === 'en_cours' ? st.status : 'none')),
   );
 }
 

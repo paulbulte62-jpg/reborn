@@ -1,8 +1,11 @@
+import { updateSettings } from '../store.js';
+import { IS_LOCAL } from '../config.js';
+import { requestRender } from '../bus.js';
 import { state } from '../store.js';
 import { h, icon, progressBar } from '../ui.js';
 import { lineChart, sparkline } from '../charts.js';
 import { buildCtx, globalStats, weekSummary, bodySnapshot, alerts, dayStatus, weekGoals, recoveryScore, plannedWeightAt, STATUS_LABEL, weightDeltaGood, bodyGoal } from '../stats.js';
-import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL, PROGRAM } from '../program.js';
+import { programProgress, weekOf, WEEKS, WEEKS_COUNT, BLOCS, START, END, TOTAL_DAYS, inProgram, dayPlan, weekDates, WEEK_TYPE_LABEL, PROGRAM, isTracked, WEEK1 } from '../program.js';
 import { fmtNum, fmtDate, fmtSigned, addDays, diffDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard } from './components.js';
 
@@ -18,11 +21,34 @@ export function render(root) {
 
   // ---- en-tête
   root.appendChild(h('div.page-head',
-    h('div', h('h1', { perte: 'Ma transformation', maintien: 'Ma forme', prise: 'Ma prise de muscle' }[bodyGoal()]), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/${WEEKS_COUNT}`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
+    h('div', h('h1', ctx.settings.profile.name ? `Bonjour ${ctx.settings.profile.name}` : { perte: 'Ma transformation', maintien: 'Ma forme', prise: 'Ma prise de muscle' }[bodyGoal()]), h('div.sub', `${fmtDate.longY(t)} · ${week === 0 ? 'Jour 0' : `Semaine ${week}/${WEEKS_COUNT}`} · Bloc ${winfo.bloc} ${BLOCS[winfo.bloc].name}${winfo.type !== 'build' && winfo.type !== 'start' ? ' · ' + WEEK_TYPE_LABEL[winfo.type] : ''}`)),
     h('div.page-actions', h('a.btn', { href: '#/jour/' + focusDay }, icon('calendar', 18), 'Ma journée'))));
 
   const al = alerts(ctx);
   if (al.length) root.appendChild(h('div.stack', { style: { gap: '8px', marginBottom: '16px' } }, al.slice(0, 4).map((a) => h(a.href ? 'a.alert.' + a.tone : 'div.alert.' + a.tone, a.href ? { href: a.href } : {}, icon(a.tone === 'warn' ? 'alert' : a.tone === 'good' ? 'check' : 'info', 18), h('span', a.text)))));
+
+  // ---- installation sur l'écran d'accueil (version iPhone ouverte dans le navigateur)
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  let hideInstall = false;
+  try { hideInstall = Number(localStorage.getItem('reborn.installHint') || 0) > Date.now(); } catch { /* stockage indisponible */ }
+  if (IS_LOCAL && !standalone && !hideInstall) {
+    const box = h('div.alert.warn', { style: { marginBottom: '16px', alignItems: 'center' } }, icon('download', 18),
+      h('span', { style: { flex: '1' } }, h('b', 'Installe Reborn sur ton écran d’accueil. '), 'Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». L’app s’ouvre en plein écran, fonctionne sans internet, et tes données sont mieux protégées par le téléphone.'),
+      h('button.btn.sm', { type: 'button', onclick: () => { try { localStorage.setItem('reborn.installHint', String(Date.now() + 3 * 86400000)); } catch { /* ignore */ } box.remove(); } }, 'Plus tard'));
+    root.appendChild(box);
+  }
+
+  // ---- bien démarrer (premiers jours)
+  if (ctx.settings.meta?.guide && t <= addDays(START, 10)) {
+    root.appendChild(h('section.card', { style: { marginBottom: '16px' } },
+      h('div.card-head', h('h3', icon('star', 18), 'Bien démarrer'), h('button.btn.sm', { type: 'button', onclick: () => { updateSettings((s) => { s.meta = { ...(s.meta || {}), guide: false }; }); requestRender(); } }, 'J’ai compris')),
+      h('div.guide-steps',
+        h('div.guide-step', h('b', icon('calendar', 16), 'Chaque jour'), 'Ouvre « Ma journée » : tes séances et ta checklist t’attendent, rien d’autre à retenir.'),
+        h('div.guide-step', h('b', icon('dumbbell', 16), 'Pendant la séance'), 'Ouvre-la, suis les consignes et coche tes séries : la progression est calculée pour toi.'),
+        h('div.guide-step', h('b', icon('plus', 16), 'Dans la journée'), 'Le bouton + enregistre en quelques secondes tes pas, ton poids ou ton eau.'),
+        h('div.guide-step', h('b', icon('check', 16), 'Le soir'), 'Valide ta journée. Malade ou en déplacement ? Marque une « journée off », elle ne compte pas.')),
+      t < WEEK1 ? h('p.small.muted.mt-12', `Tes séances commencent le ${fmtDate.long(WEEK1).toLowerCase()}. D’ici là : pesée, photos de départ si tu les suis, et repère ta première séance dans Entraînements.`) : null));
+  }
 
   // ---- progression globale
   const heroLabel = !prog.started ? `Départ dans ${diffDays(t, START)} jour${diffDays(t, START) > 1 ? 's' : ''}` : prog.finished ? 'Programme terminé' : `Jour ${prog.dayNumber} sur ${TOTAL_DAYS - 1}`;
@@ -77,7 +103,7 @@ export function render(root) {
   root.appendChild(h('div.grid.cols-3',
     h('div.stack', sessionCards(focusDay, ctx), recoveryCard(focusDay, ctx, { editable: false })),
     h('div.stack', checklistCard(focusDay, ctx, { compact: true })),
-    h('div.stack', stepsCard(focusDay, ctx), nutritionSummaryCard(focusDay, ctx), waterCard(focusDay, ctx)),
+    h('div.stack', [isTracked(ctx.settings, 'steps', focusDay) ? stepsCard(focusDay, ctx) : null, isTracked(ctx.settings, 'nutrition', focusDay) ? nutritionSummaryCard(focusDay, ctx) : null, isTracked(ctx.settings, 'water', focusDay) ? waterCard(focusDay, ctx) : null].filter(Boolean)),
   ));
 
   // ---- ma semaine
@@ -91,7 +117,7 @@ export function render(root) {
       return h('a.ws-day' + (d === t ? '.today' : ''), { href: '#/jour/' + d },
         h('span.muted', fmtDate.weekdayShort(d)), h('b', fmtDate.dayNum(d)),
         h('div.ws-icons', p.lift ? h('span.dot-cat', { style: { background: 'var(--lift)' }, title: 'Musculation' }) : null, p.run ? h('span.dot-cat', { style: { background: 'var(--run)' }, title: 'Course' }) : null, p.bike ? h('span.dot-cat', { style: { background: 'var(--bike)' }, title: 'Vélo' }) : null, p.swim ? h('span.dot-cat', { style: { background: 'var(--swim)' }, title: 'Natation' }) : null, p.rest ? h('span.dot-cat', { style: { background: 'var(--recov)' }, title: 'Repos' }) : null),
-        h('div.mt-8', h('div.pbar.small', h('div.pbar-fill', { style: { width: (ds.counted || ds.status === 'en_cours' ? ds.rate : 0) + '%', background: ds.status === 'reussie' ? 'var(--good)' : ds.status === 'partielle' ? 'var(--warning)' : ds.status === 'non_realisee' ? 'var(--critical)' : 'var(--accent)' } }))));
+        h('div.mt-8', h('div.pbar.small', h('div.pbar-fill', { style: { width: (ds.counted || ds.status === 'en_cours' ? ds.rate : 0) + '%', background: ds.status === 'reussie' ? 'var(--good)' : ds.status === 'partielle' ? 'var(--warning)' : ds.status === 'non_realisee' ? 'var(--critical)' : ds.status === 'off' ? 'var(--muted)' : 'var(--accent)' } }))));
     }));
     const wchart = h('div');
     root.appendChild(h('div.section-title', h('h2', `Ma semaine · S${wk} — ${WEEKS[wk].title}`), h('a.btn.sm', { href: '#/entrainements/' + wk }, 'Programme de la semaine')));

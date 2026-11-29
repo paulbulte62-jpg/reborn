@@ -275,8 +275,21 @@ const HOLIDAYS = {
   '12-24': 'Réveillon de Noël', '12-25': 'Noël', '12-31': 'Saint-Sylvestre', '01-01': 'Jour de l’an',
 };
 
-const LEG_KEYS = new Set(['LA', 'LB', 'FA', 'FB', 'FC', 'RC', 'RD', 'RT', 'RU', 'RV', 'RW', 'RX', 'RS', 'RR']);
+const LEG_KEYS = new Set(['LA', 'LB', 'FA', 'FB', 'FC', 'MA', 'MB', 'MC', 'RC', 'RD', 'RT', 'RU', 'RV', 'RW', 'RX', 'RS', 'RR']);
 const HARD_RUNS = new Set(['Q', 'Q2', 'SL', 'RACE']);
+
+// Suivi à la carte : un élément est suivi par défaut ; false = non suivi ;
+// une date ISO = suivi à partir de ce jour (pour ne pas pénaliser le passé).
+export function isTracked(settings, key, iso) {
+  const v = settings?.track?.[key];
+  if (v === false) return false;
+  if (typeof v === 'string') return iso >= v;
+  return true;
+}
+// Habitudes personnelles actives un jour donné
+export function habitsOn(settings, iso) {
+  return (settings?.habits || []).filter((hb) => hb && hb.id && hb.label && (!hb.since || iso >= hb.since) && (!hb.until || iso <= hb.until));
+}
 
 // Plan d'une journée, en tenant compte des séances déplacées (settings.overrides).
 // override[date] = { lift: {key, week} | null, run: {kind, week} | null }
@@ -335,20 +348,25 @@ export function dayPlan(iso, settings) {
   if (lift && !session) lift = null;
   if (!lift && !run && !bike && !swim && week > 0) { mobility = 'recup'; rest = true; }
   if (week === 0) mobility = 'hanches';
-  const measure = wd === 0 || idx === 0 || iso === END;
-  const photos = PHOTO_DAYS.has(iso);
+  const measure = (wd === 0 || idx === 0 || iso === END) && isTracked(settings, 'measure', iso);
+  const photos = PHOTO_DAYS.has(iso) && isTracked(settings, 'photos', iso);
   const tasks = [];
   if (lift) tasks.push('lift');
   if (run) tasks.push('run');
   if (bike) tasks.push('bike');
   if (swim) tasks.push('swim');
-  tasks.push('steps', 'kcal', 'nutrition', 'water', 'mobility');
+  if (isTracked(settings, 'steps', iso)) tasks.push('steps');
+  if (isTracked(settings, 'nutrition', iso)) tasks.push('kcal', 'nutrition');
+  if (isTracked(settings, 'water', iso)) tasks.push('water');
+  if (isTracked(settings, 'mobility', iso)) tasks.push('mobility');
   if (measure) tasks.push('measure');
   if (photos) tasks.push('photos');
+  const habitLabels = {};
+  for (const hb of habitsOn(settings, iso)) { tasks.push('h:' + hb.id); habitLabels['h:' + hb.id] = hb.label; }
   return {
     date: iso, index: idx, week, weekday: wd, bloc: info.bloc, weekType: info.type, weekInfo: info,
     lift, session, run, runSpec, bike, bikeSpec, swim, swimSpec, mobility, mobilitySpec: MOBILITY[mobility], rest: rest && !lift && !run && !bike && !swim,
-    measure, photos, holiday: HOLIDAYS[iso.slice(5)] || null, tasks,
+    measure, photos, holiday: HOLIDAYS[iso.slice(5)] || null, tasks, habitLabels,
     isStart: idx === 0, isEnd: iso === END,
     moved: !!ov,
   };
@@ -394,7 +412,7 @@ export function monthsOfProgram() {
 
 // ================================================================== configuration
 export const DEFAULT_PROGRAM = {
-  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3, bikes: 0, swims: 0, body: 'perte', liftMode: 'complet',
+  start: '2026-11-29', weeks: 18, lifts: 5, runs: 3, bikes: 0, swims: 0, body: 'perte', liftMode: 'complet', place: 'salle', blockedDays: [],
   liftLevel: 'intermediaire', runLevel: 'intermediaire', bikeLevel: 'intermediaire', swimLevel: 'intermediaire',
   goal: { type: 'general', date: null, targetTime: null, distanceKm: null, elevation: null, meters: null, format: null },
 };
@@ -522,6 +540,9 @@ export function normalizeProgram(p) {
   if (!BODY_GOALS[out.body]) out.body = 'perte';
   if (!LIFT_MODES[out.liftMode]) out.liftMode = 'complet';
   if (out.liftMode === 'renfo') out.lifts = Math.min(3, out.lifts);
+  if (out.place !== 'maison') out.place = 'salle';
+  if (out.place === 'maison' && out.liftMode === 'complet') out.lifts = Math.min(4, out.lifts);
+  out.blockedDays = [...new Set((Array.isArray(out.blockedDays) ? out.blockedDays : []).map(Number).filter((d) => d >= 0 && d <= 6))].sort().slice(0, 5);
   if (out.goal.type === 'trail' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 25;
   if (out.goal.type === 'velo' && !(out.goal.distanceKm > 0)) out.goal.distanceKm = 100;
   if (out.goal.type === 'natation' && !(out.goal.meters > 0)) out.goal.meters = 1500;
@@ -572,6 +593,10 @@ export function programWarnings(p) {
   if (cfg.goal.type !== 'general' && cfg.liftMode === 'complet' && cfg.lifts >= 4) out.push({ level: 'warn', text: `Avec un objectif ${goalLabel(cfg.goal).toLowerCase()}, 2 à 3 séances de musculation suffisent : au-delà, la fatigue des jambes freine ta préparation.` });
   if (cfg.runLevel === 'debutant' && cfg.runs > 4) out.push({ level: 'warn', text: 'Pour un coureur débutant, 3 à 4 sorties par semaine suffisent : au-delà, le risque de blessure (tendons, périostite) augmente.' });
   if (total > 10) out.push({ level: 'warn', text: `${total} séances par semaine, c’est très exigeant : plusieurs journées doubles et peu de récupération.` });
+  const free = 7 - cfg.blockedDays.length;
+  if (Math.max(cfg.lifts, cfg.runs, cfg.bikes, cfg.swims) > free) out.push({ level: 'error', text: `Tu n’as que ${free} jour${free > 1 ? 's' : ''} disponible${free > 1 ? 's' : ''} par semaine : réduis le nombre de séances ou libère un jour.` });
+  else if (total > free * 2) out.push({ level: 'error', text: `${total} séances sur ${free} jours disponibles, c’est trop : réduis le nombre de séances ou libère un jour.` });
+  else if (cfg.blockedDays.length && total > free) out.push({ level: 'warn', text: `${total} séances sur ${free} jours disponibles : certaines journées auront deux séances.` });
   if (total > 14) out.push({ level: 'error', text: 'Au-delà de 14 séances par semaine, le programme ne peut pas être réparti raisonnablement.' });
   if (total === 0) out.push({ level: 'error', text: 'Choisis au moins une séance par semaine.' });
   return out;
@@ -580,7 +605,7 @@ export function programWarnings(p) {
 function isClassic(cfg) {
   return cfg.start === DEFAULT_PROGRAM.start && cfg.weeks === 18 && cfg.lifts === 5 && cfg.runs === 3 && cfg.bikes === 0 && cfg.swims === 0
     && cfg.goal.type === 'general' && cfg.liftLevel === 'intermediaire' && cfg.runLevel === 'intermediaire'
-    && cfg.body === 'perte' && cfg.liftMode === 'complet';
+    && cfg.body === 'perte' && cfg.liftMode === 'complet' && cfg.place === 'salle' && cfg.blockedDays.length === 0;
 }
 
 let configKey = null;
@@ -666,6 +691,8 @@ const LIFT_SPLITS = {
   0: [], 1: ['FA'], 2: ['FA', 'FB'], 3: ['FA', 'FB', 'FC'], 4: ['LA', 'UA', 'LB', 'UB'],
   5: ['LA', 'UA', 'UB', 'LB', 'UC'], 6: ['LA', 'UA', 'UB', 'LB', 'UC', 'AC'],
 };
+// à la maison (haltères, élastique) : corps complet, 4 séances au maximum
+const LIFT_SPLITS_HOME = { 0: [], 1: ['MA'], 2: ['MA', 'MB'], 3: ['MA', 'MB', 'MC'], 4: ['MA', 'MB', 'MC', 'MA'] };
 const RUN_KINDS = {
   0: [], 1: ['SL'], 2: ['Q', 'SL'], 3: ['EF', 'Q', 'SL'], 4: ['EF', 'Q', 'EF2', 'SL'],
   5: ['EF', 'Q', 'EF2', 'Q2', 'SL'], 6: ['EF', 'Q', 'EF2', 'Q2', 'EF3', 'SL'],
@@ -1118,7 +1145,7 @@ function generate(cfg, race) {
   }
 
   // ---- semaine type
-  const liftKeys = cfg.liftMode === 'renfo' && cfg.lifts > 0 ? RENFO_SPLITS[renfoFocus(cfg)][Math.min(3, cfg.lifts) - 1] : LIFT_SPLITS[cfg.lifts];
+  const liftKeys = liftKeysFor(cfg);
   let template;
   if (cfg.bikes || cfg.swims) {
     const sessions = [
@@ -1127,14 +1154,16 @@ function generate(cfg, race) {
       ...(({ 0: [], 1: ['BL'], 2: ['BQ', 'BL'], 3: ['BE', 'BQ', 'BL'], 4: ['BE', 'BQ', 'BE2', 'BL'], 5: ['BE', 'BQ', 'BE2', 'BQ2', 'BL'], 6: ['BE', 'BQ', 'BE2', 'BQ2', 'BE3', 'BL'] })[cfg.bikes]).map((key) => ({ sport: 'bike', key })),
       ...(({ 0: [], 1: ['NE'], 2: ['NE', 'NQ'], 3: ['NE', 'NQ', 'NL'], 4: ['NE', 'NQ', 'NE2', 'NL'], 5: ['NE', 'NQ', 'NE2', 'NQ2', 'NL'], 6: ['NE', 'NQ', 'NE2', 'NQ2', 'NE3', 'NL'] })[cfg.swims]).map((key) => ({ sport: 'swim', key })),
     ];
-    template = scheduleMulti(sessions, LEG_KEYS).template;
+    template = scheduleMulti(sessions, LEG_KEYS, cfg.blockedDays).template;
   } else {
-    template = schedule(liftKeys, kinds);
+    template = schedule(liftKeys, kinds, cfg.blockedDays);
   }
   const rationale = [
     'Les séances sont réparties pour qu’une séance de jambes ne tombe jamais la veille d’une course intense (qualité ou sortie longue) quand c’est possible.',
     'La sortie longue est placée le week-end, la séance de qualité en milieu de semaine.',
     cfg.lifts + cfg.runs + cfg.bikes + cfg.swims <= 7 ? 'Au moins un jour de repos complet par semaine.' : 'Avec autant de séances, certaines journées sont doubles : fais d’abord la séance la plus importante (qualité ou sortie longue), ou sépare-les d’au moins 6 h.',
+    cfg.blockedDays.length ? `Aucune séance n’est placée ${cfg.blockedDays.length > 1 ? 'les' : 'le'} ${cfg.blockedDays.map((d) => ({ 1: 'lundi', 2: 'mardi', 3: 'mercredi', 4: 'jeudi', 5: 'vendredi', 6: 'samedi', 0: 'dimanche' })[d]).join(', ')}, comme tu l’as demandé.` : null,
+    cfg.place === 'maison' && cfg.lifts && cfg.liftMode === 'complet' ? 'Musculation à la maison : séances corps complet avec haltères (ou bouteilles d’eau, sac à dos lesté) et élastique. Les alternatives sont indiquées sur chaque exercice.' : null,
     cfg.swims ? 'La natation sollicite peu les jambes : elle peut se placer un jour de musculation ou de récupération.' : null,
     tri ? 'Le week-end, la sortie longue vélo est souvent suivie d’un court enchaînement en course à pied, pour habituer les jambes à la transition.' : null,
     cfg.liftMode === 'renfo' && cfg.lifts ? `Renforcement ciblé ${({ run: 'coureur', trail: 'trail', bike: 'cycliste', swim: 'nageur', tri: 'triathlète', sante: 'santé' })[renfoFocus(cfg)]} : séances de 30 à 45 min, placées loin des séances dures quand c’est possible, ou le même jour après une séance facile.` : null,
@@ -1152,8 +1181,9 @@ function generate(cfg, race) {
 // Placement des séances dans la semaine : recherche exhaustive de la meilleure
 // répartition (pénalités pour jambes la veille d'une course intense, séances
 // dures consécutives, journées doubles, absence de repos…).
-function schedule(liftKeys, runKinds) {
+function schedule(liftKeys, runKinds, blocked = []) {
   const DAYS = [1, 2, 3, 4, 5, 6, 0]; // lundi -> dimanche
+  const isBlocked = (i) => blocked.includes(DAYS[i]);
   const L = liftKeys.length, Rn = runKinds.length;
   const combos = (k) => {
     const res = [];
@@ -1201,9 +1231,10 @@ function schedule(liftKeys, runKinds) {
           if (legs && run[i]) score += hard ? 12 : 5;
           if (lift[i] && run[i] && !legs) score += hard ? 1.5 : 0.8;
           if (!lift[i] && !run[i]) rest++;
+          if (isBlocked(i)) score += (lift[i] ? 60 : 0) + (run[i] ? 60 : 0);
         }
         if (rest === 0) score += L + Rn <= 8 ? 6 : 3;
-        if (hasSL && DAYS[slDay] !== 0 && DAYS[slDay] !== 6) score += 4;
+        if (hasSL && DAYS[slDay] !== 0 && DAYS[slDay] !== 6 && !(blocked.includes(0) && blocked.includes(6))) score += 4;
         if (hasSL && DAYS[slDay] === 6) score += 0.5;
         if (!best || score < best.score - 1e-9) best = { score, lift: lift.slice(), run: run.slice() };
       }
@@ -1218,6 +1249,15 @@ function schedule(liftKeys, runKinds) {
     tpl[wd] = { lift: lk, run: rk, mobility, rest: !lk && !rk };
   }
   return tpl;
+}
+
+// Séances de musculation d'une configuration (selon le type et le lieu)
+export function liftKeysFor(cfgIn) {
+  const cfg = cfgIn || {};
+  if (!cfg.lifts) return [];
+  if (cfg.liftMode === 'renfo') return RENFO_SPLITS[renfoFocus(cfg)][Math.min(3, cfg.lifts) - 1];
+  if (cfg.place === 'maison') return LIFT_SPLITS_HOME[Math.min(4, cfg.lifts)];
+  return LIFT_SPLITS[cfg.lifts];
 }
 
 configureProgram(null);

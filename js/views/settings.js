@@ -7,6 +7,7 @@ import { EXERCISES } from '../exercises.js';
 import { allExerciseIds } from '../stats.js';
 import { PROGRAM, GOALS, LEVELS, START, END, WEEKS_COUNT, goalLabel, BODY_GOALS } from '../program.js';
 import { programForm, applyFormRefs } from './programsetup.js';
+import { trackingEditor } from './tracking.js';
 import { fmtNum, fmtDuration, parseDuration, isISODate, round, fmtDate } from '../util.js';
 import { requestRender } from '../bus.js';
 
@@ -19,6 +20,7 @@ export function render(root) {
   root.appendChild(h('div.page-head', h('div', h('h1', 'Paramètres'), h('div.sub', 'Toutes les hypothèses du programme sont ici, explicites et modifiables.'))));
 
   root.appendChild(programCard(ctx));
+  root.appendChild(trackingCard(ctx));
 
   // ---------------------------------------------------------------- profil
   const snap = bodySnapshot(ctx);
@@ -26,6 +28,7 @@ export function render(root) {
     h('section.card',
       h('div.card-head', h('h3', icon('body', 18), 'Profil')),
       h('div.fields',
+        field('Prénom', (() => { const inp = h('input', { type: 'text', maxlength: 30, value: s.profile.name || '', placeholder: 'facultatif' }); inp.addEventListener('change', () => set((x) => { x.profile.name = inp.value.trim() || null; })); return inp; })()),
         field('Taille', numberInput({ value: s.profile.heightCm, unit: 'cm', onChange: (v) => set((x) => { if (v) x.profile.heightCm = v; }) })),
         field('Poids de départ', numberInput({ value: s.profile.startWeight, unit: 'kg', onChange: (v) => v && set((x) => { x.profile.startWeight = v; }) })),
         field('Masse grasse de départ', numberInput({ value: s.profile.startBf, unit: '%', onChange: (v) => set((x) => { x.profile.startBf = v; }) })),
@@ -91,6 +94,17 @@ export function render(root) {
   root.appendChild(dataCard());
 }
 
+// Ce que la personne suit au quotidien (checklist) et ses habitudes personnelles.
+function trackingCard(ctx) {
+  const s = ctx.settings;
+  const model = { track: { ...(s.track || {}) }, habits: (s.habits || []).map((x) => ({ ...x })), steps: { goal: s.steps.goal } };
+  const save = () => { updateSettings((x) => { x.track = { ...model.track }; x.habits = model.habits.map((y) => ({ ...y })); x.steps.goal = model.steps.goal; }); toast('Suivi mis à jour'); };
+  return h('details.card.mt-16', { open: (s.habits || []).some((x) => !x.until) || undefined },
+    h('summary', h('div.row.between', h('h3.row', icon('check', 18), 'Mon suivi au quotidien et mes habitudes'), h('span.small.muted', 'Ce qui apparaît dans ta checklist'))),
+    h('div.mt-12', trackingEditor(model, { today: ctx.today, started: ctx.today >= START, onChange: save })),
+    h('p.small.muted.mt-12', 'Un élément réactivé ou une habitude ajoutée compte à partir d’aujourd’hui : tes journées passées ne sont pas pénalisées.'));
+}
+
 function programCard(ctx) {
   const p = PROGRAM;
   const goal = p.goal.type !== 'general' ? `${goalLabel(p.goal)} le ${fmtDate.medium(p.goal.date)}${p.goal.targetTime ? ` (objectif ${fmtDuration(p.goal.targetTime)})` : ''}` : goalLabel(p.goal);
@@ -119,6 +133,8 @@ function programCard(ctx) {
       h('dt', 'Objectif sportif'), h('dd', goal),
       h('dt', 'Musculation'), h('dd', p.lifts ? `${p.liftMode === 'renfo' ? 'Renforcement ciblé' : 'Programme complet'} · ${p.lifts} séance(s) par semaine${p.liftMode === 'renfo' ? '' : ` · niveau ${LEVELS[p.liftLevel].label.toLowerCase()}`}` : 'Aucune'),
       h('dt', 'Course à pied'), h('dd', p.runs ? `${p.runs} séance(s) par semaine · niveau ${LEVELS[p.runLevel].label.toLowerCase()}` : 'Aucune'),
+      p.lifts && p.liftMode !== 'renfo' ? [h('dt', 'Lieu'), h('dd', p.place === 'maison' ? 'À la maison (haltères, élastique)' : 'En salle de sport')] : null,
+      p.blockedDays.length ? [h('dt', 'Jours sans séance'), h('dd', p.blockedDays.map((d) => ({ 1: 'lundi', 2: 'mardi', 3: 'mercredi', 4: 'jeudi', 5: 'vendredi', 6: 'samedi', 0: 'dimanche' })[d]).join(', '))] : null,
       h('dt', 'Vélo'), h('dd', p.bikes ? `${p.bikes} séance(s) par semaine · niveau ${LEVELS[p.bikeLevel].label.toLowerCase()}` : 'Aucun'),
       h('dt', 'Natation'), h('dd', p.swims ? `${p.swims} séance(s) par semaine · niveau ${LEVELS[p.swimLevel].label.toLowerCase()}` : 'Aucune')),
     h('p.small.muted.mt-8', 'Change d’objectif physique (perte, maintien, prise de masse), d’objectif sportif (5 km au marathon, trail, cyclosportive, natation, triathlon), de sports, de nombre de séances ou de type de musculation : tout le programme est recalculé.'));

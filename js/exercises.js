@@ -419,6 +419,65 @@ Object.assign(SESSIONS, {
   },
 });
 
+// ---------------------------------------------------------------- à la maison (haltères, élastique)
+Object.assign(EXERCISES, {
+  curl_halteres: {
+    name: 'Curl haltères', muscles: ['Biceps', 'Avant-bras'], equip: 'Haltères', unit: 'kg', inc: 1, perHand: true,
+    cues: ['Debout, coudes fixes le long du corps, paumes vers l’avant.', 'Monte sans balancer le buste.', 'Descente en 2-3 secondes jusqu’aux bras presque tendus.'],
+    alt: 'Curl avec élastique ou curl marteau.',
+  },
+  dev_sol_halteres: {
+    name: 'Développé haltères au sol', muscles: ['Pectoraux', 'Triceps', 'Épaules (avant)'], equip: 'Haltères (banc si disponible)', unit: 'kg', inc: 2, perHand: true,
+    cues: ['Allongé au sol (ou sur un banc), genoux fléchis, haltères au-dessus de la poitrine.', 'Descends jusqu’à ce que les coudes touchent le sol, à environ 45° du buste.', 'Pousse en rapprochant les haltères, sans les cogner.'],
+    alt: 'Pompes lestées (sac à dos) ou développé couché si tu as un banc et une barre.',
+  },
+  rowing_halteres: {
+    name: 'Rowing deux haltères buste penché', muscles: ['Grand dorsal', 'Trapèzes', 'Biceps', 'Lombaires'], equip: 'Haltères', unit: 'kg', inc: 2, perHand: true,
+    cues: ['Buste penché à environ 45°, dos neutre, genoux légèrement fléchis.', 'Tire les haltères vers les hanches, coudes près du corps.', 'Serre les omoplates 1 seconde en haut, descente contrôlée.'],
+    alt: 'Rowing un bras en appui sur une chaise, ou rowing avec élastique.',
+  },
+});
+
+// Séances « maison » (corps complet avec haltères et élastique).
+Object.assign(SESSIONS, {
+  MA: {
+    key: 'MA', name: 'Maison A', focus: 'Squat, pompes, rowing', short: 'Maison A', home: true,
+    muscles: ['Quadriceps', 'Fessiers', 'Pectoraux', 'Dos', 'Épaules', 'Abdos'],
+    exercises: [
+      { ex: 'goblet_squat', role: 'main' },
+      { ex: 'pompes', role: 'main' },
+      { ex: 'rowing_unilateral', role: 'sec' },
+      { ex: 'sdt_roumain', role: 'sec' },
+      { ex: 'elev_laterales', role: 'acc' },
+      { ex: 'planche', role: 'core' },
+    ],
+  },
+  MB: {
+    key: 'MB', name: 'Maison B', focus: 'Fentes, épaules, tirage', short: 'Maison B', home: true,
+    muscles: ['Quadriceps', 'Fessiers', 'Épaules', 'Dos', 'Biceps', 'Abdos'],
+    exercises: [
+      { ex: 'fente_bulgare', role: 'main' },
+      { ex: 'dev_halteres_assis', role: 'main' },
+      { ex: 'rowing_halteres', role: 'sec' },
+      { ex: 'pont_fessier', role: 'sec' },
+      { ex: 'curl_halteres', role: 'acc' },
+      { ex: 'gainage_lateral', role: 'core' },
+    ],
+  },
+  MC: {
+    key: 'MC', name: 'Maison C', focus: 'Unilatéral, pectoraux, bras', short: 'Maison C', home: true,
+    muscles: ['Jambes', 'Ischios', 'Pectoraux', 'Dos', 'Triceps', 'Abdos'],
+    exercises: [
+      { ex: 'step_up', role: 'sec' },
+      { ex: 'dev_sol_halteres', role: 'sec' },
+      { ex: 'sdt_unilateral', role: 'sec' },
+      { ex: 'tractions', role: 'sec', note: 'Sans barre de traction : rowing un bras, ou tractions australiennes sous une table solide.' },
+      { ex: 'ext_triceps_nuque', role: 'acc' },
+      { ex: 'dead_bug', role: 'core' },
+    ],
+  },
+});
+
 // Séances de renforcement ciblé (30 à 45 min) par sport.
 const R = (ex, role = 'renfo', note) => ({ ex, role, ...(note ? { note } : {}) });
 Object.assign(SESSIONS, {
@@ -491,10 +550,10 @@ export const ROLE_REST = {
 
 // Groupes musculaires "principaux" pour le comptage des séries dures par semaine.
 export const MUSCLE_GROUPS = {
-  Pectoraux: ['bench', 'dips', 'dev_incline_halteres', 'ecarte_poulie', 'pompes'],
-  Dos: ['rowing_barre', 'tractions', 'tirage_vertical', 'rowing_unilateral', 'tirage_horizontal', 'face_pull', 'oiseau', 'pullover_poulie', 'ytw'],
+  Pectoraux: ['bench', 'dips', 'dev_incline_halteres', 'ecarte_poulie', 'pompes', 'dev_sol_halteres'],
+  Dos: ['rowing_barre', 'tractions', 'tirage_vertical', 'rowing_unilateral', 'tirage_horizontal', 'face_pull', 'oiseau', 'pullover_poulie', 'ytw', 'rowing_halteres'],
   Épaules: ['ohp', 'elev_laterales', 'face_pull', 'oiseau', 'dev_halteres_assis', 'rotation_externe', 'ytw'],
-  Bras: ['curl_ez', 'curl_incline', 'ext_triceps_poulie', 'ext_triceps_nuque', 'dips'],
+  Bras: ['curl_ez', 'curl_incline', 'ext_triceps_poulie', 'ext_triceps_nuque', 'dips', 'curl_halteres'],
   Quadriceps: ['squat', 'presse', 'legext', 'fente_bulgare', 'goblet_squat', 'step_up', 'step_down'],
   'Ischios & fessiers': ['deadlift', 'legcurl_allonge', 'legcurl_assis', 'hip_thrust', 'fente_bulgare', 'sdt_roumain', 'sdt_unilateral', 'nordic', 'pont_unilateral', 'pont_fessier', 'marche_laterale'],
   Mollets: ['mollets_debout', 'mollets_assis', 'mollets_unilateral', 'pogo'],

@@ -1,7 +1,7 @@
 import { state, put } from '../store.js';
 import { h, icon, numberInput, field, toast } from '../ui.js';
 import { buildCtx, dayStatus, STATUS_LABEL } from '../stats.js';
-import { inProgram, START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, WEEK_TYPE_LABEL } from '../program.js';
+import { inProgram, START, END, TOTAL_DAYS, WEEKS, WEEKS_COUNT, BLOCS, WEEK_TYPE_LABEL, isTracked } from '../program.js';
 import { fmtDate, addDays } from '../util.js';
 import { checklistCard, sessionCards, stepsCard, nutritionSummaryCard, waterCard, recoveryCard, mobilityCard, dayNoteCard } from './components.js';
 import { requestRender } from '../bus.js';
@@ -38,10 +38,12 @@ export function render(root, params) {
       iso === END ? h('div.mt-8', (p.runSpec?.isRace || p.bikeSpec?.isRace || p.swimSpec?.isRace) ? 'Jour J ! Pesée et photos finales quand tu veux : bravo pour cette préparation.' : `Dernier jour : test final, pesée, mensurations et photos finales. Bravo pour ces ${WEEKS_COUNT} semaines.`) : null));
   }
 
-  root.appendChild(h('div.grid.cols-3',
-    h('div.stack', sessionCards(iso, ctx), mobilityCard(iso, ctx)),
+  const tr = (k) => isTracked(ctx.settings, k, iso);
+  const right = [tr('steps') ? stepsCard(iso, ctx) : null, tr('water') ? waterCard(iso, ctx) : null, tr('nutrition') ? nutritionSummaryCard(iso, ctx) : null].filter(Boolean);
+  root.appendChild(h('div.grid.' + (right.length ? 'cols-3' : 'cols-2'),
+    h('div.stack', sessionCards(iso, ctx), tr('mobility') ? mobilityCard(iso, ctx) : null),
     h('div.stack', checklistCard(iso, ctx), bodyCard(iso, ctx)),
-    h('div.stack', stepsCard(iso, ctx), waterCard(iso, ctx), nutritionSummaryCard(iso, ctx)),
+    right.length ? h('div.stack', right) : null,
   ));
   root.appendChild(h('div.grid.cols-2.mt-16', recoveryCard(iso, ctx), h('div.stack', dayNoteCard(iso), watchCard(iso, ctx))));
 }

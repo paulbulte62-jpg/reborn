@@ -82,7 +82,7 @@ export function openAddFood(date, meal) {
     qtyInput.addEventListener('input', upd);
     saveLib = h('input', { type: 'checkbox', checked: !state.foods.has(f.id || '') && f.source !== 'Ciqual' });
     qtyBox.append(
-      h('div.row.between.top', h('div', h('b', f.name), h('div.small.muted', [`${fmtNum(f.kcal)} kcal · P ${fmtNum(f.protein, 1)} · G ${fmtNum(f.carbs, 1)} · L ${fmtNum(f.fat, 1)} pour 100 g`, f.source ? ` · ${f.source}` : ''].join(''))),
+      h('div.row.between.top', h('div', h('b', f.name), h('div.small.muted', [`${fmtNum(f.kcal)} kcal · P ${fmtNum(f.protein, 1)} · G ${fmtNum(f.carbs, 1)} · L ${fmtNum(f.fat, 1)} pour 100 g`, f.source ? ` · ${f.source === 'Ciqual' ? 'Ciqual (ANSES)' + (f.est ? ', énergie calculée d’après les macronutriments' : '') : f.source}` : ''].join(''))),
         f.nutriscore ? h('span.nutri.n-' + f.nutriscore.toLowerCase(), f.nutriscore) : null),
       h('div.chips.mt-8', chips.map((c) => h('button.chip', { type: 'button', onclick: () => { qtyInput.value = String(c.g); upd(); } }, c.label))),
       h('div.fields.mt-8', field('Quantité (g)', qtyInput), field('Ou une mesure', measureSel)),
@@ -116,7 +116,7 @@ export function openAddFood(date, meal) {
     if (mine.length) localBox.append(h('h4.mt-8', 'Ma bibliothèque'), h('div.search-results', mine.map((f) => resultRow(f, f.portion ? `portion ${fmtNum(f.portion)} g` : null))));
     if (ciqual) {
       const gen = localSearch(ciqual.foods, text, 25).map((c) => ({ ...c, source: 'Ciqual' }));
-      if (gen.length) localBox.append(h('h4.mt-8', 'Aliments génériques (table Ciqual)'), h('div.search-results', gen.map((f) => resultRow(f, f.group || null))));
+      if (gen.length) localBox.append(h('h4.mt-8', 'Aliments génériques (table Ciqual)'), h('div.search-results', gen.map((f) => resultRow(f, [f.group, f.est ? 'énergie calculée' : null].filter(Boolean).join(' · ') || null))));
     }
   };
   let searchSeq = 0;
@@ -142,7 +142,7 @@ export function openAddFood(date, meal) {
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runOnline(); } });
   const searchBox = h('div',
     h('div.row', q, h('button.btn', { type: 'button', onclick: runOnline }, icon('search', 16), 'Chercher')),
-    h('p.small.muted.mt-8', 'Ta bibliothèque et la table Ciqual s’affichent pendant la frappe. « Chercher » interroge aussi les produits du commerce (internet requis).'),
+    h('p.small.muted.mt-8', 'Ta bibliothèque et les aliments génériques (table Ciqual 2020 de l’ANSES, 3 000 aliments, disponible hors ligne) s’affichent pendant la frappe. « Chercher » interroge aussi les produits du commerce (internet requis).'),
     localBox, onlineBox);
   renderLocal();
 

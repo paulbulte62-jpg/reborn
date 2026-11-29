@@ -4,16 +4,15 @@
 import { h, icon, field, segmented } from '../ui.js';
 import {
   GOALS, LEVELS, LIFT_LEVEL_HELP, RUN_LEVEL_HELP, BIKE_LEVEL_HELP, SWIM_LEVEL_HELP, TRI_FORMATS, BODY_GOALS,
-  normalizeProgram, previewProgram, RUN_KIND_LABEL, DEFAULT_PROGRAM, recommendedSessions, renfoFocus,
+  normalizeProgram, previewProgram, RUN_KIND_LABEL, DEFAULT_PROGRAM, recommendedSessions, renfoFocus, liftKeysFor, programWarnings,
 } from '../program.js';
-import { SESSIONS, RENFO_SPLITS, RENFO_LABEL } from '../exercises.js';
+import { SESSIONS, RENFO_LABEL } from '../exercises.js';
 import { vdot as calcVdot, predictTime, fmtPace100 } from '../running.js';
 import { computeTargets, nutritionForGoal, activityForSessions, LOSS_PACES, withDefaults } from '../nutrition.js';
 import { fmtMin } from '../multisport.js';
 import { fmtDate, fmtNum, fmtDuration, parseDuration, isISODate, todayISO } from '../util.js';
 
 const DAY_NAMES = { 1: 'Lun', 2: 'Mar', 3: 'Mer', 4: 'Jeu', 5: 'Ven', 6: 'Sam', 0: 'Dim' };
-const LIFT_SPLITS_UI = { 1: ['FA'], 2: ['FA', 'FB'], 3: ['FA', 'FB', 'FC'], 4: ['LA', 'UA', 'LB', 'UB'], 5: ['LA', 'UA', 'UB', 'LB', 'UC'], 6: ['LA', 'UA', 'UB', 'LB', 'UC', 'AC'] };
 const RENFO_DETAILS = {
   run: 'mollets, fessiers, ischios et gainage : moins de blessures et une foulée plus efficace',
   trail: 'montées, descentes (travail excentrique des quadriceps) et chevilles',
@@ -46,7 +45,6 @@ export function programForm(settings, { fresh = false } = {}) {
     : normalizeProgram(settings?.program);
   const cfg = JSON.parse(JSON.stringify(base));
   if (fresh) cfg.body = null;
-  let stage = fresh ? 1 : 3;
   const goalsRef = { pace: settings?.goals?.pace || 'modere', targetWeight: settings?.goals?.targetWeight || null };
   const ref = { dist: settings?.running?.refDist || null, time: settings?.running?.refTime || null };
   const bikeRef = { ftp: settings?.bike?.ftp || null };
@@ -80,7 +78,6 @@ export function programForm(settings, { fresh = false } = {}) {
   }
   function setBody(k) {
     cfg.body = k;
-    if (stage < 2) stage = 2;
     applyRecommendations('body');
     renderBody();
     refresh();
@@ -115,7 +112,6 @@ export function programForm(settings, { fresh = false } = {}) {
   goalSel.addEventListener('change', () => {
     cfg.goal.type = goalSel.value;
     goalChosen = true;
-    if (stage < 3) stage = 3;
     const g = cfg.goal;
     if (g.type === 'trail' && !(g.distanceKm > 0)) g.distanceKm = 25;
     if (g.type === 'velo' && !(g.distanceKm > 0)) g.distanceKm = 100;
@@ -154,7 +150,8 @@ export function programForm(settings, { fresh = false } = {}) {
   }
   function setCount(k, n) {
     cfg[k] = n;
-    const max = k === 'lifts' && cfg.liftMode === 'renfo' ? 3 : 6;
+    const max = k === 'lifts' && cfg.liftMode === 'renfo' ? 3 : k === 'lifts' && cfg.place === 'maison' ? 4 : 6;
+    if (n > max) { n = max; cfg[k] = n; }
     const min = k === 'lifts' ? 1 : 0;
     boxes[k].countBox.replaceChildren(segmented(Array.from({ length: max - min + 1 }, (_, i) => i + min).map((x) => ({ label: String(x), value: x })), n, (v) => { setCount(k, v); refresh(); }));
   }
@@ -225,6 +222,14 @@ export function programForm(settings, { fresh = false } = {}) {
   const liftGrid = h('div.choice-grid');
   const liftReco = h('div.reco.mt-12');
   const liftSessions = h('p.small.text2.mt-8');
+  const placeBox = h('div.mt-8');
+  const placeHelp = h('p.small.muted.mt-8');
+  const placeWrap = h('div.mt-12', h('span.field-label', 'Où t’entraînes-tu ?'), placeBox, placeHelp);
+  function renderPlace() {
+    placeBox.replaceChildren(segmented([{ label: 'En salle de sport', value: 'salle' }, { label: 'À la maison', value: 'maison' }], cfg.place, (v) => { cfg.place = v; setCount('lifts', cfg.lifts); renderPlace(); refresh(); }));
+    placeHelp.textContent = cfg.place === 'maison' ? 'Séances corps complet avec une paire d’haltères (ou sac à dos lesté) et un élastique. 4 séances par semaine au maximum.' : 'Barres, haltères et machines : le programme le plus complet.';
+  }
+  renderPlace();
   const liftCountWrap = h('div.mt-12', h('span.field-label', 'Séances par semaine'), boxes.lifts.countBox);
   const liftLevelWrap = boxes.lifts.levelBox;
   let liftOff = cfg.lifts === 0 && !fresh;
@@ -232,10 +237,10 @@ export function programForm(settings, { fresh = false } = {}) {
     const focus = renfoFocus(cfg);
     const sport = SPORT_OF_GOAL(cfg.goal.type);
     const completeDesc = cfg.body === 'prise'
-      ? 'Programme de salle complet, orienté prise de muscle (hypertrophie), avec progression des charges.'
-      : sport ? 'Programme de salle complet, orienté force (charges lourdes, peu de répétitions) pour soutenir ta préparation sans prendre de poids.'
-        : cfg.body === 'maintien' ? 'Programme de salle complet : force, posture et santé des os, avec progression des charges.'
-          : 'Programme de salle complet pour garder ton muscle pendant la perte de poids, avec progression des charges.';
+      ? 'Tout le corps, orienté prise de muscle (hypertrophie), avec progression des charges. En salle ou à la maison.'
+      : sport ? 'Tout le corps, orienté force (charges lourdes, peu de répétitions) pour soutenir ta préparation sans prendre de poids. En salle ou à la maison.'
+        : cfg.body === 'maintien' ? 'Tout le corps : force, posture et santé des os, avec progression des charges. En salle ou à la maison.'
+          : 'Tout le corps, pour garder ton muscle pendant la perte de poids, avec progression des charges. En salle ou à la maison.';
     const opts = [
       ['complet', 'Programme complet', completeDesc],
       ['renfo', `Renforcement ciblé${sport ? ' ' + RENFO_LABEL[focus] : ''}`, `Séances courtes (30 à 45 min) : ${RENFO_DETAILS[focus]}.`],
@@ -256,6 +261,18 @@ export function programForm(settings, { fresh = false } = {}) {
       setCount('lifts', cfg.lifts);
     }
     refresh();
+  }
+
+  // ================================================================ organisation : jours indisponibles
+  const dayChips = h('div.day-chips');
+  const dayInfo = h('p.small.muted.mt-8');
+  function renderDays() {
+    dayChips.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map((d) => h('button.day-chip' + (cfg.blockedDays.includes(d) ? '.blocked' : ''), { type: 'button', 'aria-pressed': cfg.blockedDays.includes(d) ? 'true' : 'false', onclick: () => {
+      if (cfg.blockedDays.includes(d)) cfg.blockedDays = cfg.blockedDays.filter((x) => x !== d);
+      else if (cfg.blockedDays.length < 5) cfg.blockedDays = [...cfg.blockedDays, d];
+      renderDays(); refresh();
+    } }, DAY_NAMES[d])));
+    dayInfo.textContent = cfg.blockedDays.length ? `Aucune séance ne sera placée ces jours-là (${7 - cfg.blockedDays.length} jours disponibles).` : 'Tous les jours sont disponibles : les séances sont réparties au mieux, avec du repos.';
   }
 
   // recommandations selon les objectifs
@@ -297,7 +314,7 @@ export function programForm(settings, { fresh = false } = {}) {
     s.nutrition.activity = activityForSessions(cfg.lifts + cfg.runs + cfg.bikes + cfg.swims);
     s.nutrition.override = {};
     const t = computeTargets(s);
-    const ecart = nf.deficit > 0 ? `déficit de ${fmtNum(nf.deficit)} kcal, soit environ −${fmtNum(t.weeklyLoss, 2)} kg par semaine` : nf.deficit < 0 ? `surplus de ${fmtNum(-nf.deficit)} kcal, soit environ +${fmtNum(-t.weeklyLoss, 2)} kg par semaine` : 'calories à l’équilibre';
+    const ecart = nf.deficit > 0 ? `déficit de ${fmtNum(t.deficitEff)} kcal${t.floored ? ' (limité pour ne pas descendre sous ton métabolisme de base)' : ''}, soit environ −${fmtNum(t.weeklyLoss, 2)} kg par semaine` : nf.deficit < 0 ? `surplus de ${fmtNum(-nf.deficit)} kcal, soit environ +${fmtNum(-t.weeklyLoss, 2)} kg par semaine` : 'calories à l’équilibre';
     return [h('b', `≈ ${fmtNum(t.kcal)} kcal par jour`), ` (dépense estimée ${fmtNum(t.tdee)} kcal, ${ecart}) · protéines ${t.protein} g. Tout reste modifiable dans Paramètres.`];
   }
 
@@ -307,15 +324,13 @@ export function programForm(settings, { fresh = false } = {}) {
   const sec2 = sec(2, 'Ton objectif sportif', 'Une épreuve à préparer, ou simplement être en forme.', field('Objectif', goalSel), raceBox, weeksBox,
     h('div.fields', field('Date de début', startInp, 'Le jour de tes mesures de départ')));
   const sec3 = sec(3, sportsTitle, sportsSub, sportsReco, mainSports, otherBox);
-  const sec4 = sec(4, 'Ta musculation', 'Complète, ciblée sur ton sport, ou rien du tout : à toi de choisir.', liftGrid, liftReco, liftCountWrap, liftLevelWrap, liftSessions);
-  const sec5 = sec(5, 'Ta semaine type', null, preview);
+  const sec4 = sec(4, 'Ta musculation', 'Complète, ciblée sur ton sport, ou rien du tout : à toi de choisir.', liftGrid, liftReco, placeWrap, liftCountWrap, liftLevelWrap, liftSessions);
+  const secOrg = sec(5, 'Ton organisation', 'Touche les jours où tu ne peux pas t’entraîner : le programme s’adapte.', dayChips, dayInfo);
+  const sec5 = sec(6, 'Ta semaine type', null, preview);
 
   function refresh() {
     const t = cfg.goal.type;
     const sport = goalChosen ? SPORT_OF_GOAL(t) : null;
-    // visibilité des étapes
-    sec2.classList.toggle('hidden', stage < 2);
-    for (const el of [sec3, sec4, sec5]) el.classList.toggle('hidden', stage < 3);
     raceBox.classList.toggle('hidden', !goalChosen || t === 'general');
     weeksBox.classList.toggle('hidden', !goalChosen || t !== 'general');
     formatField.classList.toggle('hidden', t !== 'triathlon');
@@ -323,7 +338,6 @@ export function programForm(settings, { fresh = false } = {}) {
     elevField.classList.toggle('hidden', t !== 'trail' && t !== 'velo');
     metersField.classList.toggle('hidden', t !== 'natation');
     kcalHint.replaceChildren(...[kcalPreview()].flat().filter(Boolean));
-    if (stage < 3) return;
 
     // étape 3 : uniquement les sports de l'objectif (les autres en option)
     const main = sport === 'run' ? ['runs'] : sport === 'bike' ? ['bikes'] : sport === 'swim' ? ['swims'] : sport === 'tri' ? ['swims', 'bikes', 'runs'] : ['runs', 'bikes', 'swims'];
@@ -354,8 +368,9 @@ export function programForm(settings, { fresh = false } = {}) {
     liftChoices();
     liftReco.textContent = sport ? rec.text : recommendedSessions(cfg.body || 'perte', 'general').text;
     liftCountWrap.classList.toggle('hidden', liftOff);
+    placeWrap.classList.toggle('hidden', liftOff || cfg.liftMode === 'renfo');
     liftLevelWrap.classList.toggle('hidden', liftOff || cfg.liftMode === 'renfo');
-    const keys = liftOff || !cfg.lifts ? [] : cfg.liftMode === 'renfo' ? RENFO_SPLITS[renfoFocus(cfg)][Math.min(3, cfg.lifts) - 1] : LIFT_SPLITS_UI[cfg.lifts];
+    const keys = liftOff ? [] : liftKeysFor(cfgForPreview());
     liftSessions.textContent = keys.length ? `Tes séances : ${[...new Set(keys)].map((k) => SESSIONS[k].name).join(' · ')}.` : '';
 
     // étape 5 : aperçu
@@ -389,8 +404,10 @@ export function programForm(settings, { fresh = false } = {}) {
   function cfgForPreview() {
     return { ...cfg, body: cfg.body || 'perte', lifts: liftOff ? 0 : cfg.lifts };
   }
+  const errors = () => programWarnings(cfgForPreview()).filter((w) => w.level === 'error').map((w) => w.text);
 
-  const el = h('div.stack', { style: { gap: '22px' } }, sec1, sec2, sec3, sec4, sec5);
+  const el = h('div.stack', { style: { gap: '22px' } }, sec1, sec2, sec3, sec4, secOrg, sec5);
+  renderDays();
   for (const k of Object.keys(SPORTS)) setCount(k, cfg[k] || (k === 'lifts' ? 2 : 0));
   if (fresh) cfg.lifts = 2; // valeur provisoire, remplacée par les recommandations
   updRef();
@@ -399,6 +416,16 @@ export function programForm(settings, { fresh = false } = {}) {
   refresh();
   return {
     el,
+    refresh,
+    // sections affichées une par une par le questionnaire de départ ; check() renvoie un message si l'étape est incomplète
+    sections: [
+      { key: 'body', el: sec1, check: () => (cfg.body ? null : 'Choisis ton objectif physique.') },
+      { key: 'goal', el: sec2, check: () => (!goalChosen ? 'Choisis ton objectif sportif (ou « Aucun objectif sportif »).' : errors().find((e) => /date/i.test(e)) || null) },
+      { key: 'sports', el: sec3, check: () => errors().find((e) => /prévois au moins/.test(e)) || null },
+      { key: 'lift', el: sec4, check: () => errors().find((e) => /au moins une séance/.test(e)) || null },
+      { key: 'org', el: secOrg, check: () => errors().find((e) => !/date/i.test(e)) || null },
+      { key: 'preview', el: sec5, check: () => errors()[0] || null },
+    ],
     getValue() {
       document.activeElement?.blur?.();
       if (!cfg.body) return { error: 'Choisis ton objectif physique.' };

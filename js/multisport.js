@@ -125,7 +125,7 @@ export function trailQuality(kind, phase, i, lvl, R, intervals) {
 // ------------------------------------------------------------------ placement multisport
 // Recherche locale : on part d'un placement simple puis on déplace les séances
 // tant que la pénalité baisse (déterministe).
-export function scheduleMulti(sessions, legKeys) {
+export function scheduleMulti(sessions, legKeys, blocked = []) {
   // sessions: [{ sport: 'lift'|'run'|'bike'|'swim', key }]
   const DAYS = [1, 2, 3, 4, 5, 6, 0];
   const isLegs = (s) => s.sport === 'lift' && legKeys.has(s.key);
@@ -168,7 +168,8 @@ export function scheduleMulti(sessions, legKeys) {
       if (runHard && bikeHard) c += 6;
       const cnt = S.length;
       if (cnt > 1) c += (cnt - 1) * 1.5 + (cnt > 2 ? 6 : 0);
-      for (const s of S) if (isLong(s) && DAYS[d] !== 0 && DAYS[d] !== 6) c += 4;
+      for (const s of S) if (isLong(s) && DAYS[d] !== 0 && DAYS[d] !== 6 && !(blocked.includes(0) && blocked.includes(6))) c += 4;
+      if (blocked.includes(DAYS[d])) c += 60 * S.length;
     }
     if (rest === 0) c += n <= 8 ? 6 : 3;
     return c;
